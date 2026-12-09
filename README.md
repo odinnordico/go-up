@@ -5,7 +5,7 @@
 
 **English** | [Español (Latinoamérica)](README.es.md)
 
-> **Project Status:** Pre-implementation design & documentation phase. See the [Implementation Plan](docs/PLAN.md), [Technical Design](docs/DESIGN.md), and [CLI Specification](docs/CLI.md).
+> **Project Status:** Foundation in place (Phase 1: project scaffolding, CI configuration, and localization). The Go update and installation functionality is **not implemented yet**. See the [Implementation Plan](docs/PLAN.md), [Technical Design](docs/DESIGN.md), and [CLI Specification](docs/CLI.md).
 
 `go-up` is a cross-platform command-line tool written in Go that checks the official Go download feed (`go.dev/dl/?mode=json`), inspects your local Go installation, prompts for confirmation, verifies SHA-256 checksums, and updates (or installs) Go cleanly using the matching local mode—either file/archive extraction or native OS installers.
 

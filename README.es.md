@@ -5,7 +5,7 @@
 
 [English](README.md) | **Español (Latinoamérica)**
 
-> **Estado del proyecto:** Fase previa a la implementación (planificación, diseño técnico y documentación). Consulte el [Plan de Implementación](docs/PLAN.md), el [Diseño Técnico](docs/DESIGN.md) y la [Especificación del CLI](docs/CLI.md) (documentos técnicos en inglés).
+> **Estado del proyecto:** La base está construida (fase 1: estructura del proyecto, configuración de CI y localización). La funcionalidad de actualización e instalación de Go **aún no está implementada**. Consulte el [Plan de Implementación](docs/PLAN.md), el [Diseño Técnico](docs/DESIGN.md) y la [Especificación del CLI](docs/CLI.md) (documentos técnicos en inglés).
 
 `go-up` es una herramienta de línea de comandos multiplataforma escrita en Go que consulta el sitio oficial de Go (`go.dev/dl/?mode=json`), inspecciona la instalación local de Go, solicita confirmación al usuario, verifica la suma SHA-256 y actualiza (o instala) Go respetando el modo local detectado—ya sea mediante extracción de archivos o ejecutando el instalador nativo del sistema operativo.
 
