@@ -1,0 +1,212 @@
+[
+  {
+    "version": "go1.27.5",
+    "stable": true,
+    "files": [
+      {
+        "filename": "go1.27.5.src.tar.gz",
+        "os": "",
+        "arch": "",
+        "version": "go1.27.5",
+        "sha256": "72b8bac669666b1a72706f0703babf8936f316183afd4cdc479adb2a59b34779",
+        "size": 35216288,
+        "kind": "source"
+      },
+      {
+        "filename": "go1.27.5.darwin-amd64.tar.gz",
+        "os": "darwin",
+        "arch": "amd64",
+        "version": "go1.27.5",
+        "sha256": "830cfc7aa9cac957f03908131bee2a0e0e5d5b22f1596e2b5dcdd8740e1ee597",
+        "size": 71849432,
+        "kind": "archive"
+      },
+      {
+        "filename": "go1.27.5.darwin-amd64.pkg",
+        "os": "darwin",
+        "arch": "amd64",
+        "version": "go1.27.5",
+        "sha256": "bbb08a92a0f2be55a7223c6bd6856f2ef08943259fbb3544220d8087c974d636",
+        "size": 73306643,
+        "kind": "installer"
+      },
+      {
+        "filename": "go1.27.5.darwin-arm64.tar.gz",
+        "os": "darwin",
+        "arch": "arm64",
+        "version": "go1.27.5",
+        "sha256": "fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0",
+        "size": 68324942,
+        "kind": "archive"
+      },
+      {
+        "filename": "go1.27.5.darwin-arm64.pkg",
+        "os": "darwin",
+        "arch": "arm64",
+        "version": "go1.27.5",
+        "sha256": "43fef1a7f943c66f787a6faa68e63214c8b7005fe68545fc98316150dd1dc2f8",
+        "size": 69651131,
+        "kind": "installer"
+      },
+      {
+        "filename": "go1.27.5.linux-amd64.tar.gz",
+        "os": "linux",
+        "arch": "amd64",
+        "version": "go1.27.5",
+        "sha256": "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91",
+        "size": 70771336,
+        "kind": "archive"
+      },
+      {
+        "filename": "go1.27.5.linux-arm64.tar.gz",
+        "os": "linux",
+        "arch": "arm64",
+        "version": "go1.27.5",
+        "sha256": "6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb",
+        "size": 67208130,
+        "kind": "archive"
+      },
+      {
+        "filename": "go1.27.5.windows-amd64.zip",
+        "os": "windows",
+        "arch": "amd64",
+        "version": "go1.27.5",
+        "sha256": "d32fac0b088b92c35df5c230fd5e8a71f3b68c5196c5c53dd349cbcb989e1847",
+        "size": 79174232,
+        "kind": "archive"
+      },
+      {
+        "filename": "go1.27.5.windows-amd64.msi",
+        "os": "windows",
+        "arch": "amd64",
+        "version": "go1.27.5",
+        "sha256": "aa4ca18ae9a33bf7b2ef598cd761df627b8b20f1eca38b9e45ea57e65fd3d164",
+        "size": 66338816,
+        "kind": "installer"
+      },
+      {
+        "filename": "go1.27.5.windows-arm64.zip",
+        "os": "windows",
+        "arch": "arm64",
+        "version": "go1.27.5",
+        "sha256": "b7e41817ec8dac63a69df507c489b0ea4d958e7fd14fd16e2cf3656b14abf2ef",
+        "size": 75269911,
+        "kind": "archive"
+      },
+      {
+        "filename": "go1.27.5.windows-arm64.msi",
+        "os": "windows",
+        "arch": "arm64",
+        "version": "go1.27.5",
+        "sha256": "85f7cddee657510afec1bc9f2988c1cc3ddf968fee9a8cdb8e22d7f7d237a295",
+        "size": 63770624,
+        "kind": "installer"
+      }
+    ]
+  },
+  {
+    "version": "go1.26.12",
+    "stable": true,
+    "files": [
+      {
+        "filename": "go1.26.12.src.tar.gz",
+        "os": "",
+        "arch": "",
+        "version": "go1.26.12",
+        "sha256": "7ba849c2d7d0c485c79be44670a3693106e6c16adb373d8d50f92f5bd1003c01",
+        "size": 34253464,
+        "kind": "source"
+      },
+      {
+        "filename": "go1.26.12.darwin-amd64.tar.gz",
+        "os": "darwin",
+        "arch": "amd64",
+        "version": "go1.26.12",
+        "sha256": "2fe7122cfcb50fd1e41e804402900c9ff142bd00aa9e4ffaa0de4f0340b0b5e6",
+        "size": 67991455,
+        "kind": "archive"
+      },
+      {
+        "filename": "go1.26.12.darwin-amd64.pkg",
+        "os": "darwin",
+        "arch": "amd64",
+        "version": "go1.26.12",
+        "sha256": "3f56382e6513392e9db6e64a0fc7e3c490cf0d15003e029fa4d60c3c5df7fb4c",
+        "size": 69332506,
+        "kind": "installer"
+      },
+      {
+        "filename": "go1.26.12.darwin-arm64.tar.gz",
+        "os": "darwin",
+        "arch": "arm64",
+        "version": "go1.26.12",
+        "sha256": "8b4ad658d0e26c675a8ea1577dd19720e0abaa71d1b74745fb780e271889674d",
+        "size": 64828905,
+        "kind": "archive"
+      },
+      {
+        "filename": "go1.26.12.darwin-arm64.pkg",
+        "os": "darwin",
+        "arch": "arm64",
+        "version": "go1.26.12",
+        "sha256": "779e66cc7ee5622debb051630a1f17deff16e2e5bcced25f17cca3be3d2662fc",
+        "size": 66038888,
+        "kind": "installer"
+      },
+      {
+        "filename": "go1.26.12.linux-amd64.tar.gz",
+        "os": "linux",
+        "arch": "amd64",
+        "version": "go1.26.12",
+        "sha256": "625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f",
+        "size": 67114759,
+        "kind": "archive"
+      },
+      {
+        "filename": "go1.26.12.linux-arm64.tar.gz",
+        "os": "linux",
+        "arch": "arm64",
+        "version": "go1.26.12",
+        "sha256": "f9d17b1a3568a74cf5ff519f43de64dd6b90460fb0fc875324b3df8aba991428",
+        "size": 64002990,
+        "kind": "archive"
+      },
+      {
+        "filename": "go1.26.12.windows-amd64.zip",
+        "os": "windows",
+        "arch": "amd64",
+        "version": "go1.26.12",
+        "sha256": "9c7ccefaccc9865cc5493fb02f6eddc053d45acbc6e86f30ab6c400613d7fcf4",
+        "size": 75203661,
+        "kind": "archive"
+      },
+      {
+        "filename": "go1.26.12.windows-amd64.msi",
+        "os": "windows",
+        "arch": "amd64",
+        "version": "go1.26.12",
+        "sha256": "032073f27c781473b80f07b37301959e7d92545ae784437f555329383072dcc7",
+        "size": 62435328,
+        "kind": "installer"
+      },
+      {
+        "filename": "go1.26.12.windows-arm64.zip",
+        "os": "windows",
+        "arch": "arm64",
+        "version": "go1.26.12",
+        "sha256": "c197d382c02a4f74f1d693fd055d8901d485457f8509c3ddd07a445635d86ef3",
+        "size": 71712853,
+        "kind": "archive"
+      },
+      {
+        "filename": "go1.26.12.windows-arm64.msi",
+        "os": "windows",
+        "arch": "arm64",
+        "version": "go1.26.12",
+        "sha256": "481016dacf4915b4fbcd58b3a1c75b1a826ed066ae36cd52758e468b24e6df3e",
+        "size": 60149760,
+        "kind": "installer"
+      }
+    ]
+  }
+]
