@@ -196,17 +196,17 @@ Rows are evaluated top to bottom. Path rules are tested against both the `PATH` 
 | **All** | `.gvm` | `gvm` | `gvm install go<version>`, then `gvm use go<version> --default` |
 | **All** | `.goenv` | `goenv` | `goenv install <version> && goenv global <version>` |
 | **All** | `.go/current` or `.go/go<version>` | `goup` (owenthereal) | `goup install <version>` |
-| **All** | Under `<home>/sdk/go*` (e.g., `~/sdk/go1.27.5`) | `golang.org/dl` | `go install golang.org/dl/go<version>@latest && go<version> download` |
+| **All** | Under `<home>/sdk/go<version>` (e.g., `~/sdk/go1.27.5`) or `<home>/sdk/gotip`; a bare `<home>/sdk/go` is a manual extraction and is not matched | `golang.org/dl` | `go install golang.org/dl/go<version>@latest && go<version> download` |
 | **Linux, macOS** | Under `/nix/store/` | Nix | Update through the Nix configuration |
 | **Linux** | `/snap/bin/go`, or inside `/snap/go/` | `snap` | `sudo snap refresh go --classic` |
-| **Linux** | Binary inside `/home/linuxbrew/.linuxbrew/` | `brew` | `brew upgrade go` |
+| **Linux** | Binary inside a `.linuxbrew` directory (`/home/linuxbrew/.linuxbrew/` or `~/.linuxbrew/`) | `brew` | `brew upgrade go` |
 | **Linux** | `dpkg -S <resolved-go>` succeeds | `apt` / `dpkg` | `sudo apt update && sudo apt install --only-upgrade golang-go` |
 | **Linux** | `rpm -qf <resolved-go>` succeeds | `dnf` or `zypper` | `sudo dnf upgrade golang`, or `sudo zypper update go` when `zypper` is present |
 | **Linux** | `pacman -Qo <resolved-go>` succeeds | `pacman` | `sudo pacman -Syu go` |
 | **Linux** | `apk info --who-owns <resolved-go>` succeeds | `apk` | `sudo apk upgrade go` |
-| **macOS** | Binary inside `/opt/homebrew/`, `/usr/local/Cellar/go` or `/usr/local/opt/go` | `brew` | `brew upgrade go` |
+| **macOS** | Binary inside `/opt/homebrew/`, `/usr/local/Cellar/go` or `/usr/local/opt/go`, or the versioned formulae `go@<version>` in the same two directories | `brew` | `brew upgrade go` |
 | **macOS** | Binary inside `/opt/local/` | `macports` | `sudo port upgrade go` |
-| **Windows** | Path contains `\scoop\apps\go` | `scoop` | `scoop update go` |
+| **Windows** | Path contains `\scoop\apps\go` or `\scoop\shims` | `scoop` | `scoop update go` |
 | **Windows** | `%ProgramData%\chocolatey\lib\golang` exists, or binary under `%ProgramData%\chocolatey\` | `chocolatey` | `choco upgrade golang` |
 
 If no manager matches:
@@ -220,7 +220,7 @@ If no manager matches:
 
 **Notes:**
 - **Package manager guard:** Applies to the active Go and to the target `GOROOT` (including one given with `--goroot`). The user must remove the managed Go before `go-up` will install anything. `check` still reports status.
-- **MSI detection:** Uses `MsiEnumRelatedProductsW` with the official `UpgradeCode`: `{22ea7650-4ac6-4001-bf29-f4b8775db1c0}` (amd64) or `{21ade9a3-3fdd-4ba6-bea6-c85abadc9488}` (arm64), as defined in `golang.org/x/build/internal/installer/windowsmsi` (verify both exact GUIDs against upstream source during Phase 2). The `HKCU\Software\GoProgrammingLanguage` key is per user and is not used.
+- **MSI detection:** Uses `MsiEnumRelatedProductsW` with the official `UpgradeCode`: `{22ea7650-4ac6-4001-bf29-f4b8775db1c0}` (amd64) or `{21ade9a3-3fdd-4ba6-bea6-c85abadc9488}` (arm64), as defined in `golang.org/x/build/internal/installer/windowsmsi` (both GUIDs were checked against that source in Phase 2). The `HKCU\Software\GoProgrammingLanguage` key is per user and is not used. Both codes are queried whatever the architecture of `go-up`, so a Go installed under emulation is still recognized.
 - **`winget`:** `winget install GoLang.Go` runs the official `.msi` and cannot be reliably told apart from a manual MSI install, so it is treated as `installer` (`.msi`).
 
 #### Mode Selection
