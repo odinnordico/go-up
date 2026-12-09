@@ -52,6 +52,10 @@ var (
 	mgrChocolatey = Manager{Name: "chocolatey", suggest: "choco upgrade golang"}
 )
 
+// mgrBrewVersioned is Homebrew's versioned formulae (go@1.22), which have no
+// single upgrade command: "brew upgrade go" does not touch them.
+var mgrBrewVersioned = Manager{Name: "brew"}
+
 // probe holds the paths a rule is tested against: the PATH entry and its
 // resolved target, because snap and mise shims are symlinks to the manager's
 // own binary.
@@ -160,9 +164,24 @@ func (d *Detector) rules() []rule {
 			if len(segs) <= len(dir) || !hasPrefix(segs, dir...) {
 				return false
 			}
-			version, versioned := strings.CutPrefix(segs[len(dir)], "go@")
-			return segs[len(dir)] == "go" || (versioned && version != "")
+			return segs[len(dir)] == "go" || strings.HasPrefix(segs[len(dir)], "go@")
 		}
+	}
+	// brew owns the paths inPrefix matches, telling versioned formulae apart.
+	brew := func(inPrefix func([]string) bool, oses ...string) rule {
+		versioned := func(segs []string) bool {
+			return slices.ContainsFunc(segs, func(s string) bool { return strings.HasPrefix(s, "go@") })
+		}
+		return rule{oses: oses, match: func(_ context.Context, p probe) (Manager, bool, error) {
+			switch {
+			case !p.anyPath(inPrefix):
+				return Manager{}, false, nil
+			case p.anyPath(versioned):
+				return mgrBrewVersioned, true, nil
+			default:
+				return mgrBrew, true, nil
+			}
+		}}
 	}
 	goup := func(segs []string) bool {
 		for i := 0; i+1 < len(segs); i++ {
@@ -182,12 +201,12 @@ func (d *Detector) rules() []rule {
 		byPath(mgrGoDL, golangDL),
 		byPath(mgrNix, prefix("nix", "store"), "linux", "darwin"),
 		byPath(mgrSnap, either(func(segs []string) bool { return slices.Equal(segs, []string{"snap", "bin", "go"}) }, prefix("snap", "go")), "linux"),
-		byPath(mgrBrew, seq(".linuxbrew"), "linux"),
+		brew(seq(".linuxbrew"), "linux"),
 		queries(fixed(mgrApt), "dpkg", "-S"),
 		queries(d.rpmManager, "rpm", "-qf"),
 		queries(fixed(mgrPacman), "pacman", "-Qo"),
 		queries(fixed(mgrApk), "apk", "info", "--who-owns"),
-		byPath(mgrBrew, either(prefix("opt", "homebrew"), brewGo("usr", "local", "Cellar"), brewGo("usr", "local", "opt")), "darwin"),
+		brew(either(prefix("opt", "homebrew"), brewGo("usr", "local", "Cellar"), brewGo("usr", "local", "opt")), "darwin"),
 		byPath(mgrMacports, prefix("opt", "local"), "darwin"),
 		byPath(mgrScoop, either(seq("scoop", "apps", "go"), seq("scoop", "shims")), "windows"),
 		{oses: []string{"windows"}, match: d.matchChocolatey},

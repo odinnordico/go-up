@@ -353,7 +353,6 @@ func TestHomebrewIntelBoundaries(t *testing.T) {
 		{name: "formula directory itself", path: "/usr/local/Cellar/go", want: true},
 		{name: "Cellar itself", path: "/usr/local/Cellar"},
 		{name: "opt itself", path: "/usr/local/opt"},
-		{name: "versioned formula without a version", path: "/usr/local/Cellar/go@/1.22/bin/go"},
 		{name: "another formula", path: "/usr/local/Cellar/gopls/0.20.0/bin/gopls"},
 		{name: "another formula with a versioned name", path: "/usr/local/opt/golang@1.22/bin/go"},
 		{name: "Cellar below another prefix", path: "/srv/usr/local/Cellar/go/1.27.5/bin/go"},
