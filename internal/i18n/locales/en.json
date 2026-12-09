@@ -1,6 +1,7 @@
 {
   "cli.stub.description": "go-up checks, installs, and updates the official Go toolchain.",
   "cli.stub.not_implemented": "Command execution will be implemented in upcoming phases (active locale: {{.Locale}}).",
+  "download.progress": "Downloading {{.File}}... {{.Percent}}% ({{.Done}} of {{.Total}})",
   "error.flag_needs_argument": "Flag {{.Flag}} requires an argument.",
   "error.invalid_lang": "Unsupported language \"{{.Lang}}\"; supported values are English (en) and Latin American Spanish (es-419).",
   "prompt.confirm_invalid": "Please answer yes (y) or no (n).",

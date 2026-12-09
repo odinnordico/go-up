@@ -55,7 +55,7 @@ Each phase must meet its acceptance criteria before the next one starts.
 
 ### Deliverables
 - `internal/download`:
-  - Per-run temp folder (`os.MkdirTemp("", "go-up-*")`) with cleanup on completion, error, and `SIGINT`/`SIGTERM` (`signal.NotifyContext`).
+  - Per-run temp folder (`os.MkdirTemp("", "go-up-*")`) with cleanup on completion, error, and cancellation. `SIGINT`/`SIGTERM` cancel the context through `signal.NotifyContext`, created by the caller (wired in Phase 5); the package documents the pattern and a test sends real signals.
   - HTTPS-only enforcement (initial request + redirects).
   - Streaming download + SHA-256 computation + progress indicator on stderr (suppressed in `--json` mode).
   - Filename validation, size limit, stall timeout, and checksum validation against `go.dev` metadata.
