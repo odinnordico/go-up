@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 	"strings"
 )
 
@@ -74,11 +73,8 @@ func ParseLocale(raw string) (Locale, error) {
 //
 // An invalid non-empty langFlag returns an error, whereas unsupported values in
 // environment variables or OS preferences silently fall back to English.
-func ResolveLocale(langFlag string, getenv func(string) string) (Locale, error) {
-	return resolveLocale(langFlag, getenv, windowsPreferredUILanguages)
-}
-
-func resolveLocale(
+// windowsLangs supplies the OS preferences, normally WindowsPreferredUILanguages.
+func ResolveLocale(
 	langFlag string,
 	getenv func(string) string,
 	windowsLangs func() ([]string, error),
@@ -170,8 +166,4 @@ func isASCIIAlphaNum(s string) bool {
 		}
 	}
 	return true
-}
-
-func isCanonicalLocale(locale Locale) bool {
-	return slices.Contains(SupportedLocales(), locale)
 }

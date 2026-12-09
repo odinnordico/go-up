@@ -14,13 +14,9 @@ var ErrInvalidConfirmation = errors.New("invalid confirmation response")
 // ParseConfirmation parses a localized confirmation response where empty input defaults to false.
 // English accepts y/yes/n/no/empty; Latin American Spanish additionally accepts s/si/sí.
 func ParseConfirmation(locale Locale, input string) (bool, error) {
-	canonical := locale
-	if !isCanonicalLocale(canonical) {
-		parsed, err := ParseLocale(string(locale))
-		if err != nil {
-			return false, err
-		}
-		canonical = parsed
+	canonical, err := ParseLocale(string(locale))
+	if err != nil {
+		return false, err
 	}
 
 	answer := strings.ToLower(strings.TrimSpace(input))

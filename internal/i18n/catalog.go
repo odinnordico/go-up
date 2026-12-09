@@ -83,12 +83,6 @@ func (l *Localizer) Locale() Locale {
 	return l.locale
 }
 
-// HasKey reports whether key exists in the loaded catalog.
-func (l *Localizer) HasKey(key string) bool {
-	_, ok := l.templates[key]
-	return ok
-}
-
 // Keys returns all message keys in sorted order.
 func (l *Localizer) Keys() []string {
 	keys := slices.Collect(maps.Keys(l.templates))

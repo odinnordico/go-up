@@ -46,8 +46,8 @@ func TestEmbeddedCatalogsParity(t *testing.T) {
 		}
 
 		for _, key := range baseKeys {
-			basePlaceholders := extractPlaceholders(t, baseCatalog.templates[key].Tree.Root)
-			otherPlaceholders := extractPlaceholders(t, other.templates[key].Tree.Root)
+			basePlaceholders := extractPlaceholders(t, baseCatalog.templates[key].Root)
+			otherPlaceholders := extractPlaceholders(t, other.templates[key].Root)
 			if !maps.Equal(basePlaceholders, otherPlaceholders) {
 				t.Fatalf("placeholder mismatch for key %q between %q (%v) and %q (%v)",
 					key, baseLocale, sortedMapKeys(basePlaceholders), loc, sortedMapKeys(otherPlaceholders))
@@ -63,41 +63,49 @@ func TestNewValidationAndJSONv2Strictness(t *testing.T) {
 		name    string
 		locale  Locale
 		content []byte
+		wantErr string
 	}{
 		{
 			name:    "duplicate JSON keys rejected",
 			locale:  LocaleEN,
 			content: []byte(`{"greeting":"hello","greeting":"hola"}`),
+			wantErr: "duplicate object member name",
 		},
 		{
 			name:    "invalid UTF-8 rejected",
 			locale:  LocaleEN,
 			content: []byte("{\"greeting\":\"hello\xff\"}"),
+			wantErr: "invalid UTF-8",
 		},
 		{
 			name:    "empty object rejected",
 			locale:  LocaleEN,
 			content: []byte(`{}`),
+			wantErr: "contains no messages",
 		},
 		{
 			name:    "null document rejected",
 			locale:  LocaleEN,
 			content: []byte(`null`),
+			wantErr: "contains no messages",
 		},
 		{
 			name:    "empty value rejected",
 			locale:  LocaleEN,
 			content: []byte(`{"greeting":""}`),
+			wantErr: "has an empty message",
 		},
 		{
 			name:    "empty key rejected",
 			locale:  LocaleEN,
 			content: []byte(`{"":"hello"}`),
+			wantErr: "contains an empty key",
 		},
 		{
 			name:    "invalid template syntax rejected",
 			locale:  LocaleEN,
 			content: []byte(`{"greeting":"Hello {{.Name"}`),
+			wantErr: "parse template",
 		},
 	}
 
@@ -107,8 +115,9 @@ func TestNewValidationAndJSONv2Strictness(t *testing.T) {
 			fsys := fstest.MapFS{
 				"locales/en.json": &fstest.MapFile{Data: tc.content},
 			}
-			if _, err := NewFromFS(fsys, tc.locale); err == nil {
-				t.Fatalf("NewFromFS expected error for %s, got nil", tc.name)
+			_, err := NewFromFS(fsys, tc.locale)
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("NewFromFS error = %v, want substring %q", err, tc.wantErr)
 			}
 		})
 	}
@@ -140,10 +149,6 @@ func TestFormatAndStrictMissingKey(t *testing.T) {
 
 	if _, err := loc.Text("missing.key"); !errors.Is(err, ErrMessageNotFound) {
 		t.Fatalf("Text(missing.key) error = %v, want %v", err, ErrMessageNotFound)
-	}
-
-	if !loc.HasKey("prompt.confirm_suffix") {
-		t.Fatal("HasKey(\"prompt.confirm_suffix\") = false, want true")
 	}
 }
 
@@ -316,18 +321,18 @@ func TestResolveLocalePrecedence(t *testing.T) {
 				return tc.windowsLang, tc.windowsErr
 			}
 
-			got, err := resolveLocale(tc.langFlag, getenv, winFn)
+			got, err := ResolveLocale(tc.langFlag, getenv, winFn)
 			if tc.wantErr {
 				if err == nil {
-					t.Fatalf("resolveLocale returned (%q, nil), want error", got)
+					t.Fatalf("ResolveLocale returned (%q, nil), want error", got)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("resolveLocale failed: %v", err)
+				t.Fatalf("ResolveLocale failed: %v", err)
 			}
 			if got != tc.want {
-				t.Fatalf("resolveLocale = %q, want %q", got, tc.want)
+				t.Fatalf("ResolveLocale = %q, want %q", got, tc.want)
 			}
 		})
 	}
@@ -387,59 +392,57 @@ func TestConfirmInteractive(t *testing.T) {
 		t.Fatalf("New(LocaleES419) failed: %v", err)
 	}
 
-	t.Run("reprompts on invalid input and accepts sí", func(t *testing.T) {
-		t.Parallel()
-		var out bytes.Buffer
-		accepted, err := Confirm(strings.NewReader("tal vez\nsí\n"), &out, esLoc, "¿Desea continuar?")
-		if err != nil {
-			t.Fatalf("Confirm failed: %v", err)
-		}
-		if !accepted {
-			t.Fatal("Confirm returned false, want true")
-		}
-		if !strings.Contains(out.String(), "[s/N]") {
-			t.Fatalf("expected [s/N] suffix in prompt, got %q", out.String())
-		}
-		if !strings.Contains(out.String(), "Por favor responda sí (s) o no (n).") {
-			t.Fatalf("expected localized invalid message, got %q", out.String())
-		}
-	})
+	const invalidMsg = "Por favor responda sí (s) o no (n)."
 
-	t.Run("blank line defaults to false", func(t *testing.T) {
-		t.Parallel()
-		var out bytes.Buffer
-		accepted, err := Confirm(strings.NewReader("\n"), &out, esLoc, "¿Desea continuar?")
-		if err != nil {
-			t.Fatalf("Confirm failed: %v", err)
-		}
-		if accepted {
-			t.Fatal("Confirm returned true on blank line, want false")
-		}
-	})
+	tests := []struct {
+		name       string
+		input      string
+		want       bool
+		wantErr    error
+		wantOutput []string
+	}{
+		{
+			name:       "reprompts on invalid input and accepts sí",
+			input:      "tal vez\nsí\n",
+			want:       true,
+			wantOutput: []string{"[s/N]", invalidMsg},
+		},
+		{
+			name:       "blank line defaults to false",
+			input:      "\n",
+			wantOutput: []string{"[s/N]"},
+		},
+		{
+			name:    "EOF without input returns io.EOF",
+			input:   "",
+			wantErr: io.EOF,
+		},
+		{
+			name:       "EOF after invalid answer exits without looping",
+			input:      "invalid",
+			wantErr:    io.EOF,
+			wantOutput: []string{invalidMsg},
+		},
+	}
 
-	t.Run("EOF without input returns io.EOF", func(t *testing.T) {
-		t.Parallel()
-		var out bytes.Buffer
-		accepted, err := Confirm(strings.NewReader(""), &out, esLoc, "¿Desea continuar?")
-		if !errors.Is(err, io.EOF) {
-			t.Fatalf("Confirm error = %v, want io.EOF", err)
-		}
-		if accepted {
-			t.Fatal("Confirm returned true on EOF, want false")
-		}
-	})
-
-	t.Run("EOF after invalid answer exits without looping", func(t *testing.T) {
-		t.Parallel()
-		var out bytes.Buffer
-		accepted, err := Confirm(strings.NewReader("invalid"), &out, esLoc, "¿Desea continuar?")
-		if !errors.Is(err, io.EOF) {
-			t.Fatalf("Confirm error = %v, want io.EOF", err)
-		}
-		if accepted {
-			t.Fatal("Confirm returned true on invalid+EOF, want false")
-		}
-	})
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var out bytes.Buffer
+			accepted, err := Confirm(strings.NewReader(tc.input), &out, esLoc, "¿Desea continuar?")
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("Confirm error = %v, want %v", err, tc.wantErr)
+			}
+			if accepted != tc.want {
+				t.Fatalf("Confirm = %v, want %v", accepted, tc.want)
+			}
+			for _, want := range tc.wantOutput {
+				if !strings.Contains(out.String(), want) {
+					t.Fatalf("output = %q, want substring %q", out.String(), want)
+				}
+			}
+		})
+	}
 }
 
 func extractPlaceholders(t *testing.T, node parse.Node) map[string]struct{} {
