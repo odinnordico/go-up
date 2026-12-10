@@ -49,6 +49,7 @@
     ├── detect/                 # Local Go & package-manager detector (OS-specific)
     ├── download/               # HTTPS streaming downloader, SHA-256 verifier, temp cleanup
     ├── install/                # Archive & native installer runners + elevation helpers
+    ├── gotool/                 # Shared helpers: SHA-256 hex, `go version` parsing, go's environment, target-OS paths
     └── verify/                 # Post-install `go version` & PATH shadowing checks
 ```
 
@@ -400,6 +401,7 @@ Tests are table-driven. Prefer temporary directory trees and function fields (co
    - `internal/detect`: every row of the detection matrix, path-segment false positives, `GOTOOLCHAIN=local` in the child environment, fresh install.
    - `internal/download`: streaming, SHA-256 pass/fail, oversized and stalled bodies, unsafe filenames, redirect downgrade rejection, temp cleanup.
    - `internal/install`: `GOROOT` guard (filesystem root, home, `GOPATH`, source checkout, symlinked `GOROOT`); traversal and link rejection; permissions under `umask 077`; swap with simulated failure and rollback; interrupt during swap; failed rollback keeps the backup; `sudo`, `installer`, and `msiexec` argument builders and exit codes.
+   - `internal/gotool`: SHA-256 digest form; `go version` parsing, including development builds; Unix and Windows path rules; environment names folded on Windows; the `GOTOOLCHAIN=local` environment.
    - `internal/i18n`: key and placeholder parity, resolution order, yes/no input.
    - `internal/verify`: `PATH` missing, shadowed, fresh-installer, and Windows `3010` (`reboot_required`) cases.
    - `internal/cli`: JSON-only stdout, `--version --json`, `--check` rejecting install-only flags, global `--lang`/`--help`, failure when it cannot prompt, no guard bypass, localized help, completion scripts for all four shells.

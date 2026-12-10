@@ -371,7 +371,7 @@ func TestVerify(t *testing.T) {
 			if tgt.Version == "" {
 				tgt.Version = target
 			}
-			f.cmd(f.verifier().join(tgt.GOROOT, "bin", f.verifier().goExe()), versionLine(target))
+			f.cmd(f.verifier().target().Join(tgt.GOROOT, "bin", f.verifier().target().GoExe()), versionLine(target))
 			for bin, r := range tc.cmds {
 				f.cmds[bin+" version"] = r
 			}
@@ -401,7 +401,7 @@ func TestVerify(t *testing.T) {
 			if f.lookups != tc.lookups {
 				t.Errorf("PATH lookups = %d, want %d", f.lookups, tc.lookups)
 			}
-			wantBin := f.verifier().join(tgt.GOROOT, "bin", f.verifier().goExe())
+			wantBin := f.verifier().target().Join(tgt.GOROOT, "bin", f.verifier().target().GoExe())
 			if got.GoBinary != wantBin {
 				t.Errorf("GoBinary = %q, want %q", got.GoBinary, wantBin)
 			}
@@ -702,7 +702,7 @@ func TestGoEnvironment(t *testing.T) {
 			f := newFake(tc.l.goos)
 			f.env = tc.env
 			f.path = "/elsewhere/go"
-			f.cmd(f.verifier().join(tc.l.goroot, "bin", f.verifier().goExe()), versionLine(target))
+			f.cmd(f.verifier().target().Join(tc.l.goroot, "bin", f.verifier().target().GoExe()), versionLine(target))
 			f.cmd("/elsewhere/go", versionLine("go1.20.0"))
 
 			if _, err := f.verifier().Verify(t.Context(), Target{GOROOT: tc.l.goroot, Version: target}); err != nil {
@@ -715,42 +715,6 @@ func TestGoEnvironment(t *testing.T) {
 				if !slices.Equal(c.env, tc.want) {
 					t.Errorf("%s ran with environment %q, want %q", c, c.env, tc.want)
 				}
-			}
-		})
-	}
-}
-
-func TestParseGoVersionOutput(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name  string
-		out   string
-		line  string
-		token string
-		ok    bool
-	}{
-		{name: "release", out: "go version go1.27.5 linux/amd64\n", line: "go version go1.27.5 linux/amd64", token: "go1.27.5", ok: true},
-		{name: "windows line ends", out: "go version go1.27.5 windows/amd64\r\n", line: "go version go1.27.5 windows/amd64", token: "go1.27.5", ok: true},
-		{name: "windows line ends after the first line", out: "go version go1.27.5 windows/amd64\r\nsomething\r\n", line: "go version go1.27.5 windows/amd64", token: "go1.27.5", ok: true},
-		{name: "experiment", out: "go version go1.27.5 X:boringcrypto linux/amd64", line: "go version go1.27.5 X:boringcrypto linux/amd64", token: "go1.27.5", ok: true},
-		{name: "release candidate", out: "go version go1.28rc1 darwin/arm64\n", line: "go version go1.28rc1 darwin/arm64", token: "go1.28rc1", ok: true},
-		{name: "development build", out: "go version devel go1.28-abc1234 Mon Dec 7 10:00:00 2026 +0000 linux/amd64\n", line: "go version devel go1.28-abc1234 Mon Dec 7 10:00:00 2026 +0000 linux/amd64", token: "devel", ok: true},
-		{name: "only the first line counts", out: "go version go1.27.5 linux/amd64\nwarning: something\n", line: "go version go1.27.5 linux/amd64", token: "go1.27.5", ok: true},
-		{name: "leading blank lines", out: "\n\ngo version go1.27.5 linux/amd64\n", line: "go version go1.27.5 linux/amd64", token: "go1.27.5", ok: true},
-		{name: "a different program", out: "version 1.2.3\n"},
-		{name: "prefix without a version", out: "go version\n"},
-		{name: "prefix with only spaces after it", out: "go version   \n"},
-		{name: "empty", out: ""},
-		{name: "the prefix is on the second line", out: "hello\ngo version go1.27.5 linux/amd64\n"},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			line, token, ok := parseGoVersionOutput(tc.out)
-			if line != tc.line || token != tc.token || ok != tc.ok {
-				t.Errorf("parseGoVersionOutput(%q) = (%q, %q, %v), want (%q, %q, %v)", tc.out, line, token, ok, tc.line, tc.token, tc.ok)
 			}
 		})
 	}

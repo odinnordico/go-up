@@ -41,6 +41,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/odinnordico/go-up/internal/gotool"
 	"github.com/odinnordico/go-up/internal/upstream"
 )
 
@@ -58,8 +59,6 @@ const (
 
 	// progressInterval is the shortest time between two reports to Downloader.Progress.
 	progressInterval = 100 * time.Millisecond
-
-	sha256HexLen = 64
 )
 
 var (
@@ -295,7 +294,7 @@ func validateArtifact(a upstream.Artifact) error {
 	if err := validateFilename(a.Filename); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidArtifact, err)
 	}
-	if !isSHA256Hex(a.SHA256) {
+	if !gotool.IsSHA256Hex(a.SHA256) {
 		return fmt.Errorf("%w: %q is not a lowercase hexadecimal SHA-256 digest", ErrInvalidArtifact, a.SHA256)
 	}
 	if a.Size <= 0 || a.Size > maxArtifactBytes {
@@ -333,19 +332,6 @@ func redacted(u *url.URL) string {
 	clone := *u
 	clone.User = nil
 	return clone.String()
-}
-
-// isSHA256Hex reports whether s is a SHA-256 digest in lowercase hexadecimal.
-func isSHA256Hex(s string) bool {
-	if len(s) != sha256HexLen {
-		return false
-	}
-	for i := range len(s) {
-		if c := s[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
 }
 
 func (d *Downloader) stallTimeout() time.Duration {

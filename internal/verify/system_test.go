@@ -27,10 +27,10 @@ func TestNewUsesTheRealSystem(t *testing.T) {
 		t.Setenv("SHELL", "/bin/zsh")
 		t.Setenv("GO_UP_VERIFY_MARKER", "present")
 		v := New()
-		if got := v.getenv("SHELL"); got != "/bin/zsh" {
+		if got := v.target().Getenv(v.env, "SHELL"); got != "/bin/zsh" {
 			t.Errorf("SHELL = %q, want /bin/zsh", got)
 		}
-		if got := v.getenv("GO_UP_VERIFY_MARKER"); got != "present" {
+		if got := v.target().Getenv(v.env, "GO_UP_VERIFY_MARKER"); got != "present" {
 			t.Errorf("GO_UP_VERIFY_MARKER = %q, want present", got)
 		}
 	})
@@ -395,8 +395,8 @@ func TestVerifyWithTheRealFileSystem(t *testing.T) {
 			name: "PATH holds a link to the new binary",
 			build: func(t *testing.T, root string, v *Verifier) (string, string) {
 				newBin := touch(t, v, root, "go1.27.5", "bin")
-				pathGo := symlink(t, newBin, v.join(root, "bin", v.goExe()))
-				return v.join(root, "go1.27.5"), pathGo
+				pathGo := symlink(t, newBin, v.target().Join(root, "bin", v.target().GoExe()))
+				return v.target().Join(root, "go1.27.5"), pathGo
 			},
 			want: StatusOK,
 		},
@@ -404,7 +404,7 @@ func TestVerifyWithTheRealFileSystem(t *testing.T) {
 			name: "the target GOROOT is a link and PATH holds the real binary",
 			build: func(t *testing.T, root string, v *Verifier) (string, string) {
 				newBin := touch(t, v, root, "go1.27.5", "bin")
-				goroot := symlink(t, v.join(root, "go1.27.5"), v.join(root, "current"))
+				goroot := symlink(t, v.target().Join(root, "go1.27.5"), v.target().Join(root, "current"))
 				return goroot, newBin
 			},
 			want: StatusOK,
@@ -414,8 +414,8 @@ func TestVerifyWithTheRealFileSystem(t *testing.T) {
 			build: func(t *testing.T, root string, v *Verifier) (string, string) {
 				touch(t, v, root, "go1.27.5", "bin")
 				other := touch(t, v, root, "go1.22.0", "bin")
-				pathGo := symlink(t, other, v.join(root, "bin", v.goExe()))
-				return v.join(root, "go1.27.5"), pathGo
+				pathGo := symlink(t, other, v.target().Join(root, "bin", v.target().GoExe()))
+				return v.target().Join(root, "go1.27.5"), pathGo
 			},
 			want: StatusShadowed,
 		},
@@ -423,7 +423,7 @@ func TestVerifyWithTheRealFileSystem(t *testing.T) {
 			name: "PATH holds a copy of the new binary",
 			build: func(t *testing.T, root string, v *Verifier) (string, string) {
 				touch(t, v, root, "go1.27.5", "bin")
-				return v.join(root, "go1.27.5"), touch(t, v, root, "copy", "bin")
+				return v.target().Join(root, "go1.27.5"), touch(t, v, root, "copy", "bin")
 			},
 			want: StatusShadowed,
 		},
@@ -454,11 +454,11 @@ func TestVerifyWithTheRealFileSystem(t *testing.T) {
 // touch creates root/dir/sub/go (go.exe on Windows) and returns its path.
 func touch(t *testing.T, v *Verifier, root, dir, sub string) string {
 	t.Helper()
-	folder := v.join(root, dir, sub)
+	folder := v.target().Join(root, dir, sub)
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		t.Fatalf("create %s: %v", folder, err)
 	}
-	file := v.join(folder, v.goExe())
+	file := v.target().Join(folder, v.target().GoExe())
 	if err := os.WriteFile(file, []byte("binary"), 0o755); err != nil {
 		t.Fatalf("create %s: %v", file, err)
 	}

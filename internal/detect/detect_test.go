@@ -74,7 +74,7 @@ func newFake(goos string) *fakeSystem {
 }
 
 func (f *fakeSystem) join(elem ...string) string {
-	return (&Detector{goos: f.goos}).join(elem...)
+	return (&Detector{goos: f.goos}).target().Join(elem...)
 }
 
 func (f *fakeSystem) withGo(entry string) *fakeSystem {
@@ -567,7 +567,7 @@ func TestDetectPathSegmentFalsePositives(t *testing.T) {
 			t.Parallel()
 			f := newFake(tc.goos).withEnv(`ProgramData=C:\ProgramData`)
 			d := f.detector()
-			entry := d.join(tc.root, "bin", "go")
+			entry := d.target().Join(tc.root, "bin", "go")
 			if tc.goos == "windows" {
 				entry += ".exe"
 			}

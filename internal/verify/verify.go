@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/odinnordico/go-up/internal/gotool"
 	"github.com/odinnordico/go-up/internal/upstream"
 )
 
@@ -144,12 +145,12 @@ type Verifier struct {
 // wrapping ErrVerificationFailed, when t.GOROOT is not absolute or, unless a restart is
 // pending, t.Version is not a Go version.
 func (v *Verifier) Verify(ctx context.Context, t Target) (Result, error) {
-	if !v.isAbs(t.GOROOT) {
+	if !v.target().IsAbs(t.GOROOT) {
 		return Result{}, fmt.Errorf("verify: target GOROOT %q is not an absolute path", t.GOROOT)
 	}
-	binDir := v.join(t.GOROOT, "bin")
+	binDir := v.target().Join(t.GOROOT, "bin")
 	res := Result{
-		GoBinary: v.join(binDir, v.goExe()),
+		GoBinary: v.target().Join(binDir, v.target().GoExe()),
 		guide:    guide{goos: v.goos, shell: v.shell(), installer: t.Installer, binDir: binDir, target: t.Version},
 	}
 	if t.RebootRequired {
@@ -192,13 +193,13 @@ func (v *Verifier) Verify(ctx context.Context, t Target) (Result, error) {
 		return res, nil
 	}
 	res.PathBinary = pathGo
-	if v.samePath(pathGo, res.GoBinary) {
+	if v.target().SamePath(pathGo, res.GoBinary, v.evalSymlinks) {
 		res.Status = StatusOK
 		return res, nil
 	}
 
 	res.Status = StatusShadowed
-	res.guide.pathDir = v.dir(pathGo)
+	res.guide.pathDir = v.target().Dir(pathGo)
 	_, shadowVersion, err := v.goVersion(ctx, pathGo)
 	switch {
 	case err != nil && ctx.Err() != nil:
@@ -222,7 +223,7 @@ var errUnexpectedOutput = errors.New("unexpected go version output")
 func (v *Verifier) goVersion(ctx context.Context, bin string) (line, token string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, v.timeout)
 	defer cancel()
-	out, err := v.run(ctx, v.goEnviron(), bin, "version")
+	out, err := v.run(ctx, v.target().Environ(v.env), bin, "version")
 	if err != nil {
 		err = withStderr(err)
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -230,7 +231,7 @@ func (v *Verifier) goVersion(ctx context.Context, bin string) (line, token strin
 		}
 		return "", "", err
 	}
-	line, token, ok := parseGoVersionOutput(string(out))
+	line, token, ok := gotool.ParseVersion(string(out))
 	if !ok {
 		return "", "", fmt.Errorf("%w: %q", errUnexpectedOutput, strings.TrimSpace(string(out)))
 	}
@@ -265,17 +266,4 @@ func withStderr(err error) error {
 		msg = msg[:cut] + "…"
 	}
 	return fmt.Errorf("%w: %s", err, msg)
-}
-
-// parseGoVersionOutput extracts the first line of the output of "go version", such as
-// "go version go1.27.5 linux/amd64", and the version on it, "go1.27.5".
-func parseGoVersionOutput(out string) (line, token string, ok bool) {
-	line, _, _ = strings.Cut(strings.TrimSpace(out), "\n")
-	line = strings.TrimSpace(line)
-	rest, ok := strings.CutPrefix(line, "go version ")
-	if !ok {
-		return "", "", false
-	}
-	// The line was trimmed, so rest ends with a non-space character and has a field.
-	return line, strings.Fields(rest)[0], true
 }

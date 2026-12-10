@@ -258,3 +258,32 @@ func TestOwnsClassifiesRealExitStatuses(t *testing.T) {
 		})
 	}
 }
+
+// TestPathExists checks the exists hook against the real file system.
+func TestPathExists(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	file := filepath.Join(dir, "VERSION")
+	if err := os.WriteFile(file, []byte("go1.27.5\n"), 0o644); err != nil {
+		t.Fatalf("create %s: %v", file, err)
+	}
+
+	tests := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{name: "a file", path: file, want: true},
+		{name: "a directory", path: dir, want: true},
+		{name: "a missing name", path: filepath.Join(dir, "missing")},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := pathExists(tc.path); got != tc.want {
+				t.Errorf("pathExists(%q) = %v, want %v", tc.path, got, tc.want)
+			}
+		})
+	}
+}

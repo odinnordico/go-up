@@ -822,23 +822,3 @@ func TestDecodeReport(t *testing.T) {
 		t.Errorf("decodeReport() error = %v, want installer's exit status", err)
 	}
 }
-
-func TestParseGoVersion(t *testing.T) {
-	tests := []struct {
-		out    string
-		want   string
-		wantOK bool
-	}{
-		{"go version go1.27.5 linux/amd64\n", "go1.27.5", true},
-		{"  go version go1.27rc1 darwin/arm64  \nextra\n", "go1.27rc1", true},
-		{"go version devel go1.28-abc linux/amd64", "devel", true},
-		{"go1.27.5\n", "", false},
-		{"go version \n", "", false},
-		{"", "", false},
-	}
-	for _, tt := range tests {
-		if got, ok := parseGoVersion(tt.out); got != tt.want || ok != tt.wantOK {
-			t.Errorf("parseGoVersion(%q) = %q, %v; want %q, %v", tt.out, got, ok, tt.want, tt.wantOK)
-		}
-	}
-}

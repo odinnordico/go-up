@@ -9,7 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
-	"strings"
+
+	"github.com/odinnordico/go-up/internal/gotool"
 )
 
 // Kind is how an artifact is installed.
@@ -325,32 +326,17 @@ func (n *nativeInstaller) checkNative(opts NativeOptions) error {
 		return fmt.Errorf("install: %q is not a native installer", opts.Kind)
 	case n.goos != want:
 		return fmt.Errorf("install: a %s is installed only on %s, not on %s", opts.Kind, want, n.goos)
-	case !isAbs(n.goos, opts.Artifact):
+	case !gotool.OS{GOOS: n.goos}.IsAbs(opts.Artifact):
 		return fmt.Errorf("install: the installer path %q is not absolute", opts.Artifact)
 	case opts.Kind == KindPkg && opts.InstalledVersion == nil:
 		return errors.New("install: a .pkg needs InstalledVersion")
 	case opts.Kind == KindPkg && !opts.Silent && opts.Version == "":
 		return errors.New("install: a .pkg run through Installer needs Version")
-	case opts.Kind == KindMSI && !isSHA256Hex(opts.SHA256):
+	case opts.Kind == KindMSI && !gotool.IsSHA256Hex(opts.SHA256):
 		// Required whether or not a private copy is made, which depends on the process.
 		return fmt.Errorf("install: the SHA-256 %q of an .msi is not 64 lowercase hexadecimal digits", opts.SHA256)
 	}
 	return nil
-}
-
-// isAbs reports whether p is absolute on goos, so that the paths of one system can be tested on
-// another: it starts with "/", or on Windows with a drive letter and a separator, or with two
-// separators, as a UNC path does. A copy of internal/verify's, which keeps its own private.
-func isAbs(goos, p string) bool {
-	if goos != "windows" {
-		return strings.HasPrefix(p, "/")
-	}
-	if len(p) < 3 {
-		return false
-	}
-	isSep := func(c byte) bool { return c == '/' || c == '\\' }
-	letter := p[0] >= 'a' && p[0] <= 'z' || p[0] >= 'A' && p[0] <= 'Z'
-	return letter && p[1] == ':' && isSep(p[2]) || isSep(p[0]) && isSep(p[1]) && !isSep(p[2])
 }
 
 // boundedBuffer keeps the first limit bytes written to it and discards the rest, noting that

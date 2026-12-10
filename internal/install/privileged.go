@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/odinnordico/go-up/internal/download"
+	"github.com/odinnordico/go-up/internal/gotool"
 )
 
 // PrivilegedCommand is the name of the hidden command that runs the privileged step; see
@@ -41,7 +42,6 @@ const (
 	// maxArtifactBytes bounds the copy of the artifact. The largest official file is a few
 	// hundred MiB; internal/download refuses anything above the same limit.
 	maxArtifactBytes = 1 << 30
-	sha256HexLen     = 64
 
 	privilegedTempPattern = "go-up-privileged-*"
 )
@@ -153,7 +153,7 @@ func (r privilegedRequest) validate() error {
 		return fmt.Errorf("kind %q is not %q or %q", r.Kind, KindArchive, KindPkg)
 	case !filepath.IsAbs(r.Artifact):
 		return fmt.Errorf("artifact %q is not an absolute path", r.Artifact)
-	case !isSHA256Hex(r.SHA256):
+	case !gotool.IsSHA256Hex(r.SHA256):
 		return fmt.Errorf("sha256 %q is not 64 lowercase hexadecimal digits", r.SHA256)
 	case r.Kind == KindPkg:
 		return nil
@@ -167,21 +167,6 @@ func (r privilegedRequest) validate() error {
 		return fmt.Errorf("home %q is not an absolute path", r.Home)
 	}
 	return nil
-}
-
-// isSHA256Hex reports whether s is a SHA-256 digest in exactly 64 lowercase hexadecimal digits.
-// A copy of internal/download's, which keeps its own private.
-func isSHA256Hex(s string) bool {
-	if len(s) != sha256HexLen {
-		return false
-	}
-	for i := range len(s) {
-		c := s[i]
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
 }
 
 // isGoVersion reports whether v looks like a version go reports, such as go1.27.5 or
@@ -384,24 +369,11 @@ func runGoVersion(ctx context.Context, dir, goBinary string, stderr io.Writer) (
 	if err := cmd.Run(); err != nil {
 		return "", err
 	}
-	version, ok := parseGoVersion(string(out.buf))
+	_, version, ok := gotool.ParseVersion(string(out.buf))
 	if !ok || out.overflow {
 		return "", fmt.Errorf("unexpected output of go version: %.200q", out.buf)
 	}
 	return version, nil
-}
-
-// parseGoVersion returns the version in the first line of the output of go version, such as
-// go1.27.5 in "go version go1.27.5 linux/amd64". A copy of internal/verify's
-// parseGoVersionOutput, which keeps its own private.
-func parseGoVersion(out string) (string, bool) {
-	line, _, _ := strings.Cut(strings.TrimSpace(out), "\n")
-	rest, ok := strings.CutPrefix(strings.TrimSpace(line), "go version ")
-	if !ok {
-		return "", false
-	}
-	// The line was trimmed, so rest ends with a non-space character and has a field.
-	return strings.Fields(rest)[0], true
 }
 
 // reportDoc is the JSON document of the privileged step. Its codes are internal to go-up.

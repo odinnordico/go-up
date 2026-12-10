@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/odinnordico/go-up/internal/gotool"
 )
 
 // Mode is how the active Go installation was put in place.
@@ -171,7 +173,7 @@ func (d *Detector) Detect(ctx context.Context) (Result, error) {
 			return res, ctx.Err()
 		}
 		standalone = res.DefaultGOROOT
-		if bin := d.join(standalone, "bin", d.goExe()); d.exists(bin) {
+		if bin := d.target().Join(standalone, "bin", d.target().GoExe()); d.exists(bin) {
 			entry = bin
 		}
 	}
@@ -222,7 +224,7 @@ func (d *Detector) Detect(ctx context.Context) (Result, error) {
 		}
 	}
 
-	if env := strings.TrimSpace(d.getenv("GOROOT")); env != "" && goroot != "" && !d.samePath(env, goroot) {
+	if env := strings.TrimSpace(d.target().Getenv(d.env, "GOROOT")); env != "" && goroot != "" && !d.target().SamePath(env, goroot, d.evalSymlinks) {
 		res.warn(WarnGOROOTEnvConflict, env)
 	}
 
@@ -260,20 +262,13 @@ func (d *Detector) Owner(ctx context.Context, path string) (Ownership, error) {
 	return Ownership{Owned: ok, Manager: m, Warnings: failed}, nil
 }
 
-func (d *Detector) goExe() string {
-	if d.windows() {
-		return "go.exe"
-	}
-	return "go"
-}
-
 func (d *Detector) defaultGOROOT() string {
-	if d.windows() {
-		programFiles := d.getenv("ProgramFiles")
+	if d.goos == "windows" {
+		programFiles := d.target().Getenv(d.env, "ProgramFiles")
 		if programFiles == "" {
 			programFiles = `C:\Program Files`
 		}
-		return d.join(programFiles, "Go")
+		return d.target().Join(programFiles, "Go")
 	}
 	return macOSPkgGOROOT
 }
@@ -290,11 +285,11 @@ func (d *Detector) defaultMode() Mode {
 // binGOROOT returns the parent of the bin directory holding binary, or "" when
 // binary is not in a directory named bin.
 func (d *Detector) binGOROOT(binary string) string {
-	binDir := d.dir(binary)
-	if d.norm(d.base(binDir)) != "bin" {
+	binDir := d.target().Dir(binary)
+	if d.target().Norm(d.target().Base(binDir)) != "bin" {
 		return ""
 	}
-	return d.dir(binDir)
+	return d.target().Dir(binDir)
 }
 
 // unmanagedGOROOT finds the GOROOT of a go binary that no manager owns by its
@@ -309,7 +304,7 @@ func (d *Detector) unmanagedGOROOT(ctx context.Context, entry string, p probe, r
 		return layout, Manager{}, false
 	}
 	goroot = d.goEnvGOROOT(ctx, entry, res)
-	if goroot == "" || d.samePath(goroot, layout) {
+	if goroot == "" || d.target().SamePath(goroot, layout, d.evalSymlinks) {
 		return goroot, Manager{}, false
 	}
 	owner, managed, failed := d.findOwner(ctx, d.newProbe(goroot))
@@ -319,7 +314,7 @@ func (d *Detector) unmanagedGOROOT(ctx context.Context, entry string, p probe, r
 
 // goEnvGOROOT asks go for its GOROOT, recording a warning on failure.
 func (d *Detector) goEnvGOROOT(ctx context.Context, goBinary string, res *Result) string {
-	out, err := d.runCmd(ctx, d.goEnviron(), goBinary, "env", "GOROOT")
+	out, err := d.runCmd(ctx, d.target().Environ(d.env), goBinary, "env", "GOROOT")
 	if err != nil {
 		res.warn(WarnGOROOTUnresolved, err.Error())
 		return ""
@@ -333,11 +328,11 @@ func (d *Detector) goEnvGOROOT(ctx context.Context, goBinary string, res *Result
 
 // goVersion runs go version.
 func (d *Detector) goVersion(ctx context.Context, goBinary string) (string, error) {
-	out, err := d.runCmd(ctx, d.goEnviron(), goBinary, "version")
+	out, err := d.runCmd(ctx, d.target().Environ(d.env), goBinary, "version")
 	if err != nil {
 		return "", err
 	}
-	version, ok := parseGoVersionOutput(string(out))
+	version, ok := gotool.ParseVersionDescription(string(out))
 	if !ok {
 		return "", errUnexpectedVersionOutput
 	}
@@ -349,7 +344,7 @@ func (d *Detector) versionFile(root string) (string, bool) {
 	if root == "" {
 		return "", false
 	}
-	content, err := d.readFile(d.join(root, "VERSION"))
+	content, err := d.readFile(d.target().Join(root, "VERSION"))
 	if err != nil {
 		return "", false
 	}
@@ -366,7 +361,7 @@ func (d *Detector) installerMode(ctx context.Context, goroot string, res *Result
 	}
 	switch d.goos {
 	case "darwin":
-		if d.samePath(goroot, macOSPkgGOROOT) && d.succeeds(ctx, "pkgutil", "--pkg-info", "org.golang.go") {
+		if d.target().SamePath(goroot, macOSPkgGOROOT, d.evalSymlinks) && d.succeeds(ctx, "pkgutil", "--pkg-info", "org.golang.go") {
 			return ModeInstaller
 		}
 	case "windows":
@@ -395,7 +390,7 @@ func (d *Detector) msiOwns(goroot string, res *Result) bool {
 			switch {
 			case location == "":
 				unlocated = true
-			case d.samePath(location, goroot):
+			case d.target().SamePath(location, goroot, d.evalSymlinks):
 				return true
 			}
 		}

@@ -297,32 +297,6 @@ func TestIsElevated(t *testing.T) {
 	}
 }
 
-func TestIsAbs(t *testing.T) {
-	tests := []struct {
-		goos, path string
-		want       bool
-	}{
-		{"darwin", "/tmp/go.pkg", true},
-		{"darwin", "tmp/go.pkg", false},
-		{"darwin", `C:\go.pkg`, false},
-		{"windows", `C:\Temp\go.msi`, true},
-		{"windows", `c:/Temp/go.msi`, true},
-		{"windows", `\\server\share\go.msi`, true},
-		{"windows", `//server/share/go.msi`, true},
-		{"windows", `\Temp\go.msi`, false},
-		{"windows", `\\\x`, false},
-		{"windows", `C:go.msi`, false},
-		{"windows", `1:\go.msi`, false},
-		{"windows", `C:`, false},
-		{"windows", "", false},
-	}
-	for _, tt := range tests {
-		if got := isAbs(tt.goos, tt.path); got != tt.want {
-			t.Errorf("isAbs(%q, %q) = %v, want %v", tt.goos, tt.path, got, tt.want)
-		}
-	}
-}
-
 func TestBoundedBuffer(t *testing.T) {
 	b := &boundedBuffer{limit: 5}
 	for _, chunk := range []string{"ab", "cde", "fg", "h"} {

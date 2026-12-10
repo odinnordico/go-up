@@ -3,6 +3,8 @@ package upstream
 import (
 	"fmt"
 	"strings"
+
+	"github.com/odinnordico/go-up/internal/gotool"
 )
 
 // Kinds of files that go-up installs from.
@@ -12,9 +14,6 @@ const (
 	// KindInstaller is the native installer: a .pkg on macOS, an .msi on Windows.
 	KindInstaller = "installer"
 )
-
-// sha256HexLen is the length of a SHA-256 digest written in hexadecimal.
-const sha256HexLen = 64
 
 // Artifact is the file selected for download and the URL to download it from.
 type Artifact struct {
@@ -77,25 +76,12 @@ func unusableReason(f File) string {
 	switch {
 	case !isPlainFilename(f.Filename):
 		return "has an unsafe file name"
-	case !isSHA256Hex(f.SHA256):
+	case !gotool.IsSHA256Hex(f.SHA256):
 		return "has no valid SHA-256 digest"
 	case f.Size <= 0:
 		return "has no valid size"
 	}
 	return ""
-}
-
-// isSHA256Hex reports whether s is a SHA-256 digest in lowercase hexadecimal.
-func isSHA256Hex(s string) bool {
-	if len(s) != sha256HexLen {
-		return false
-	}
-	for i := range len(s) {
-		if c := s[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
 }
 
 // isPlainFilename reports whether name is a plain base name made of the characters that

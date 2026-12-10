@@ -368,7 +368,7 @@ func TestDownloadFailures(t *testing.T) {
 		{
 			name:    "SHA-256 differs only in its last character",
 			handler: func(chan<- struct{}) http.HandlerFunc { return serveBody(payload) },
-			change:  flip(sha256HexLen - 1),
+			change:  flip(hex.EncodedLen(sha256.Size) - 1),
 			is:      []error{ErrChecksumMismatch}, text: "SHA-256",
 		},
 		{

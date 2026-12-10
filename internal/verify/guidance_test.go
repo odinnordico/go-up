@@ -182,7 +182,7 @@ func (c guidanceCase) verify(t *testing.T) Result {
 		c.target.Version = target
 	}
 	v := f.verifier()
-	f.cmd(v.join(c.target.GOROOT, "bin", v.goExe()), versionLine(target))
+	f.cmd(v.target().Join(c.target.GOROOT, "bin", v.target().GoExe()), versionLine(target))
 	for bin, r := range c.cmds {
 		f.cmds[bin+" version"] = r
 	}

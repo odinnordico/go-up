@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+
+	"github.com/odinnordico/go-up/internal/gotool"
 )
 
 // Manager identifies a package or version manager that owns a Go installation.
@@ -65,10 +67,10 @@ type probe struct {
 }
 
 func (d *Detector) newProbe(entry string) probe {
-	resolved := d.resolve(entry)
-	p := probe{resolved: resolved, segs: [][]string{d.split(entry)}}
+	resolved := gotool.Resolve(entry, d.evalSymlinks)
+	p := probe{resolved: resolved, segs: [][]string{d.target().Split(entry)}}
 	if resolved != entry {
-		p.segs = append(p.segs, d.split(resolved))
+		p.segs = append(p.segs, d.target().Split(resolved))
 	}
 	return p
 }
@@ -117,7 +119,7 @@ func (d *Detector) findOwner(ctx context.Context, p probe) (owner Manager, owned
 func (d *Detector) rules() []rule {
 	var homeSegs []string
 	if home, err := d.homeDir(); err == nil {
-		homeSegs = d.split(home)
+		homeSegs = d.target().Split(home)
 	}
 
 	byPath := func(m Manager, match func(segs []string) bool, oses ...string) rule {
@@ -225,14 +227,14 @@ func (d *Detector) rpmManager() Manager {
 // matchChocolatey matches when Chocolatey's golang package is installed or the
 // binary lives under Chocolatey's directory.
 func (d *Detector) matchChocolatey(_ context.Context, p probe) (Manager, bool, error) {
-	programData := d.getenv("ProgramData")
+	programData := d.target().Getenv(d.env, "ProgramData")
 	if programData == "" {
 		return Manager{}, false, nil
 	}
-	if d.exists(d.join(programData, "chocolatey", "lib", "golang")) {
+	if d.exists(d.target().Join(programData, "chocolatey", "lib", "golang")) {
 		return mgrChocolatey, true, nil
 	}
-	root := append(d.split(programData), "chocolatey")
+	root := append(d.target().Split(programData), "chocolatey")
 	return mgrChocolatey, p.anyPath(func(segs []string) bool { return hasPrefix(segs, root...) }), nil
 }
 
