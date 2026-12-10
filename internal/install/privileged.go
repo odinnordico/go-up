@@ -182,9 +182,9 @@ func isGoVersion(v string) bool {
 }
 
 // RunPrivileged is the privileged step: go-up runs it as root through sudo, as the hidden
-// PrivilegedCommand with args, which are go-up's own and must reach it as they are: the command
-// must not parse them as flags (cobra's DisableFlagParsing), and in particular the --version
-// flag of the root command must not take --version=go1.27.5.
+// PrivilegedCommand with args, which are go-up's own and must reach it as they are: the CLI
+// dispatches PrivilegedCommand before it parses any flag, so that none reads them, and in
+// particular the --version flag of the root command does not take --version=go1.27.5.
 //
 // It copies the artifact into a temporary directory that only root can use, refusing a
 // symbolic link and anything but a regular file and reading at most 1 GiB; checks the SHA-256

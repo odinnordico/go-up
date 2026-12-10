@@ -2,9 +2,9 @@
 // verifies them against the size and SHA-256 digest that go.dev publishes.
 //
 // A run is expected to look like this, which cleans up on success, on failure and on
-// SIGINT or SIGTERM:
+// SIGINT, SIGTERM or, on Unix, SIGHUP:
 //
-//	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+//	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 //	defer stop()
 //	go func() { <-ctx.Done(); stop() }() // a second signal is not swallowed during cleanup
 //	ws, err := download.NewWorkspace()
@@ -24,7 +24,8 @@
 //
 // Errors carry no localized text. Callers map the sentinel errors to user-facing codes:
 // ErrNetwork to "network", ErrChecksumMismatch to "checksum_mismatch", and a wrapped
-// context error to "interrupted".
+// context error to "interrupted". A failure of the local disk wraps none of the sentinels
+// and is "filesystem_error".
 package download
 
 import (

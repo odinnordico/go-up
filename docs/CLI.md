@@ -163,7 +163,9 @@ stdout contains exactly one JSON document; everything else goes to stderr.
 | `install_failed` | Extraction or installer failed |
 | `verification_failed` | Installed `go` does not report the target version |
 | `rollback_failed` | The previous Go could not be restored; the backup path is in `message` |
-| `interrupted` | `SIGINT` / `SIGTERM` received |
+| `filesystem_error` | A local file operation failed (disk full, permissions), including while downloading or writing the output |
+| `internal_error` | An unexpected error; `message` has its details |
+| `interrupted` | `SIGINT` / `SIGTERM` received, or `SIGHUP` on Unix (the terminal was closed) |
 
 ### 5.4 `go-up version --json`
 
