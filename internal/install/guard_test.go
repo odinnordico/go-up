@@ -2,10 +2,14 @@ package install
 
 import (
 	"errors"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestArchiveGuard(t *testing.T) {
@@ -359,5 +363,168 @@ func TestGuardGOROOT(t *testing.T) {
 	}
 	if _, _, err := GuardGOROOT(f.home, f.home); !errors.Is(err, ErrUnsafeGOROOT) {
 		t.Errorf("GuardGOROOT(home, home) error = %v, want ErrUnsafeGOROOT", err)
+	}
+}
+
+// statInfo is a made-up description of a file, owned by uid unless noOwner; see statOwner.
+type statInfo struct {
+	name    string
+	mode    fs.FileMode
+	uid     int
+	noOwner bool
+}
+
+func (s statInfo) Name() string       { return s.name }
+func (s statInfo) Size() int64        { return 0 }
+func (s statInfo) Mode() fs.FileMode  { return s.mode }
+func (s statInfo) ModTime() time.Time { return time.Time{} }
+func (s statInfo) IsDir() bool        { return s.mode.IsDir() }
+func (s statInfo) Sys() any           { return nil }
+
+// statOwner tells the owner of a statInfo, and of nothing else.
+func statOwner(info fs.FileInfo) (int, bool) {
+	s, ok := info.(statInfo)
+	return s.uid, ok && !s.noOwner
+}
+
+// statTree returns an lstat that answers from tree, whose keys are Unix paths, and records the
+// paths it is asked about.
+func statTree(tree map[string]statInfo, asked *[]string) func(string) (fs.FileInfo, error) {
+	return func(name string) (fs.FileInfo, error) {
+		*asked = append(*asked, name)
+		for p, info := range tree {
+			if testAbs(p) == name {
+				return info, nil
+			}
+		}
+		return nil, &fs.PathError{Op: "lstat", Path: name, Err: fs.ErrNotExist}
+	}
+}
+
+// TestUntrustedDir checks the walk from a directory up to the root of the file system, with
+// made-up owners and modes.
+func TestUntrustedDir(t *testing.T) {
+	t.Parallel()
+
+	const user = 1000
+	dir := func(uid int, mode fs.FileMode) statInfo { return statInfo{mode: fs.ModeDir | mode, uid: uid} }
+	safe := map[string]statInfo{"/": dir(0, 0o755), "/usr": dir(0, 0o755), "/usr/local": dir(0, 0o755)}
+	with := func(p string, info statInfo) map[string]statInfo {
+		tree := maps.Clone(safe)
+		tree[p] = info
+		return tree
+	}
+	without := func(p string) map[string]statInfo {
+		tree := maps.Clone(safe)
+		delete(tree, p)
+		return tree
+	}
+	tests := []struct {
+		name      string
+		tree      map[string]statInfo
+		trusted   int
+		want      string // the directory named, "" for none
+		wantMsg   string
+		wantErr   bool
+		wantAsked []string
+	}{
+		{name: "everything root's", tree: safe, wantAsked: []string{"/usr/local", "/usr", "/"}},
+		{name: "readable by all and private", tree: with("/usr", dir(0, 0o700)), wantAsked: []string{"/usr/local", "/usr", "/"}},
+		{name: "shared and sticky", tree: with("/usr", dir(0, 0o777|fs.ModeSticky))},
+		{name: "the directory itself of a user", tree: with("/usr/local", dir(user, 0o755)), want: "/usr/local", wantMsg: "owned by user 1000",
+			wantAsked: []string{"/usr/local"}},
+		{name: "a directory above of a user", tree: with("/usr", dir(user, 0o755)), want: "/usr", wantMsg: "owned by user 1000"},
+		{name: "the root writable by its group", tree: with("/", dir(0, 0o775)), want: "/", wantMsg: "writable by its group or by others"},
+		{name: "a directory above writable only by others", tree: with("/usr", dir(0, 0o702)), want: "/usr", wantMsg: "writable by its group or by others"},
+		{name: "a directory above writable only by its group", tree: with("/usr", dir(0, 0o720)), want: "/usr", wantMsg: "writable by its group or by others"},
+		{name: "a link above", tree: with("/usr", statInfo{mode: fs.ModeSymlink | 0o777}), want: "/usr", wantMsg: "not a directory"},
+		{name: "the trusted user's", tree: with("/usr", dir(user, 0o700)), trusted: user},
+		{name: "another user than the trusted one", tree: with("/usr", dir(2000, 0o700)), trusted: user, want: "/usr", wantMsg: "owned by user 2000"},
+		{name: "owner unknown", tree: map[string]statInfo{"/usr/local": {mode: fs.ModeDir | 0o777, noOwner: true}}, wantAsked: []string{"/usr/local"}},
+		{name: "owner unknown, not a directory", tree: map[string]statInfo{"/usr/local": {mode: 0o644, noOwner: true}}, want: "/usr/local",
+			wantMsg: "not a directory", wantAsked: []string{"/usr/local"}},
+		{name: "cannot be inspected", tree: without("/usr"), wantErr: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var asked []string
+			reason, err := untrustedDir(testAbs("/usr/local"), statTree(tc.tree, &asked), statOwner, tc.trusted)
+			switch {
+			case tc.wantErr:
+				if !errors.Is(err, ErrInstallFailed) || !errors.Is(err, fs.ErrNotExist) || reason != "" {
+					t.Errorf("untrustedDir() = %q, %v; want ErrInstallFailed wrapping the error of lstat", reason, err)
+				}
+			case err != nil:
+				t.Fatalf("untrustedDir() error = %v", err)
+			case tc.want == "" && reason != "":
+				t.Errorf("untrustedDir() = %q, want every directory trusted", reason)
+			case tc.want != "" && (!strings.HasPrefix(reason, testAbs(tc.want)+" ") || !strings.Contains(reason, tc.wantMsg)):
+				t.Errorf("untrustedDir() = %q, want %s named as %q", reason, testAbs(tc.want), tc.wantMsg)
+			}
+			if tc.wantAsked != nil {
+				want := make([]string, len(tc.wantAsked))
+				for i, p := range tc.wantAsked {
+					want[i] = testAbs(p)
+				}
+				if !slices.Equal(asked, want) {
+					t.Errorf("inspected %q, want %q", asked, want)
+				}
+			}
+		})
+	}
+}
+
+// TestArchiveGuardTrustsTheDirectoriesAbove checks that a run as root refuses a target below a
+// directory that someone else can change, however far above the parent it is.
+func TestArchiveGuardTrustsTheDirectoriesAbove(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		euid     int
+		lstatErr error // of the directory above the parent
+		wantErr  error
+		wantMsg  string
+	}{
+		{name: "root", euid: 0, wantErr: ErrUnsafeGOROOT, wantMsg: " is owned by user 1000"},
+		{name: "a user", euid: 1000},
+		{name: "root, the directory above cannot be inspected", euid: 0, lstatErr: fs.ErrPermission, wantErr: fs.ErrPermission, wantMsg: ": lstat "},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newArchiveFixture(t)
+			f.writeGoRoot(t, f.goroot, "go1.27.0")
+			i := f.installer()
+			i.euid = func() int { return tc.euid }
+			// The parent is root's and private; the directory above it is a user's.
+			i.ownerOf = statOwner
+			i.lstat = func(name string) (fs.FileInfo, error) {
+				switch name {
+				case f.parent:
+					return statInfo{name: "work", mode: fs.ModeDir | 0o755}, nil
+				case f.base:
+					if tc.lstatErr != nil {
+						return nil, &fs.PathError{Op: "lstat", Path: name, Err: tc.lstatErr}
+					}
+					return statInfo{name: filepath.Base(f.base), mode: fs.ModeDir | 0o755, uid: 1000}, nil
+				}
+				return statInfo{name: filepath.Base(name), mode: fs.ModeDir | 0o755}, nil
+			}
+
+			_, _, err := i.guard(f.goroot, "")
+
+			switch {
+			case tc.wantErr == nil:
+				if err != nil {
+					t.Errorf("guard failed: %v", err)
+				}
+			case !errors.Is(err, tc.wantErr) || !strings.Contains(err.Error(), f.base+tc.wantMsg):
+				t.Errorf("guard error = %v, want %v naming %s", err, tc.wantErr, f.base)
+			case tc.lstatErr != nil && !errors.Is(err, ErrInstallFailed):
+				t.Errorf("guard error = %v, want ErrInstallFailed", err)
+			}
+		})
 	}
 }

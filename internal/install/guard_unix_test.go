@@ -59,6 +59,7 @@ func TestArchiveGuardParentTrust(t *testing.T) {
 				i := f.installer()
 				i.euid = func() int { return tc.euid }
 				i.ownerOf = func(fs.FileInfo) (int, bool) { return tc.owner, !tc.unknown }
+				i.lstat = lstatTrustingAbove(f.parent)
 
 				_, _, err := i.guard(f.goroot, "")
 
@@ -183,5 +184,24 @@ func TestArchiveGuardResolveFailures(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// lstatTrustingAbove returns an lstat that describes the directories above dir as directories
+// of root that only root can write, whatever they really are, and everything else as it is: a
+// test then decides the trust of what it creates, whatever the system's temporary directory.
+func lstatTrustingAbove(dir string) func(string) (fs.FileInfo, error) {
+	above := map[string]bool{}
+	for d := filepath.Dir(dir); ; d = filepath.Dir(d) {
+		above[d] = true
+		if filepath.Dir(d) == d {
+			break
+		}
+	}
+	return func(name string) (fs.FileInfo, error) {
+		if above[name] {
+			return statInfo{name: filepath.Base(name), mode: fs.ModeDir | 0o755}, nil
+		}
+		return os.Lstat(name)
 	}
 }

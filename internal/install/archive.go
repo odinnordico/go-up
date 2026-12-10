@@ -1,11 +1,17 @@
 // Package install puts Go on disk. The archive installer replaces a standalone GOROOT with the
 // contents of a verified .tar.gz or .zip without ever extracting over the old tree: it stages
 // the new one next to GOROOT, moves the old one aside, swaps, checks the result and either
-// deletes the backup or puts the old tree back.
+// deletes the backup or puts the old tree back. The native installers run the official .pkg
+// and .msi. Preflight decides whether root is needed; the archive installation and a silent
+// .pkg then run in a privileged step (RunPrivileged) started through sudo.
 //
 // Callers map the sentinel errors to user-facing codes: ErrUnsafeGOROOT to "unsafe_goroot",
 // ErrLeftoverBackup to "leftover_backup", ErrRollbackFailed to "rollback_failed",
-// ErrVerificationFailed to "verification_failed" and ErrInstallFailed to "install_failed".
+// ErrVerificationFailed to "verification_failed", ErrElevationRequired to
+// "elevation_required" and ErrInstallFailed to "install_failed"; the privileged step and the
+// private copy of a silent .msi can also report internal/download's ErrChecksumMismatch
+// ("checksum_mismatch"). A native installer the
+// user cancelled is not an error: its status is NativeCancelled ("cancelled").
 // An error that wraps ErrInstallFailed may also wrap the operating system's error, for
 // example fs.ErrPermission when the parent of GOROOT is not writable. A canceled context is
 // reported by wrapping its error, never as ErrInstallFailed. Errors carry no localized text.
@@ -148,7 +154,9 @@ type archiveInstaller struct {
 	// euid returns the effective user ID, -1 where there is none.
 	euid func() int
 	// ownerOf returns the user that owns what info describes, and whether it can be told.
-	ownerOf   func(info fs.FileInfo) (uid int, known bool)
+	ownerOf func(info fs.FileInfo) (uid int, known bool)
+	// lstat describes a directory above the target, for the trust of a run as root.
+	lstat     func(name string) (fs.FileInfo, error)
 	rename    func(oldpath, newpath string) error
 	removeAll func(path string) error
 	// syncDisks asks the system to write what it holds in memory to disk.
@@ -171,6 +179,7 @@ func newArchiveInstaller() *archiveInstaller {
 		homeDir:       os.UserHomeDir,
 		euid:          os.Geteuid,
 		ownerOf:       ownerOf,
+		lstat:         os.Lstat,
 		rename:        os.Rename,
 		removeAll:     os.RemoveAll,
 		syncDisks:     syncDisks,

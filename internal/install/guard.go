@@ -36,9 +36,10 @@ const (
 // inspected because of the system, such as a directory that cannot be entered, is an
 // ErrInstallFailed that wraps the system's error, not an unsafe target.
 //
-// When the process runs as root, the parent of the target must also be owned by root and not
-// be writable by its group or by others, unless it is sticky: someone who can write there could
-// replace the staging directory or the backup that the installation trusts.
+// When the process runs as root, the parent of the target and every directory above it must
+// also be owned by root and not be writable by their group or by others, unless sticky:
+// someone who can write there could replace the staging directory or the backup that the
+// installation trusts, or the parent itself.
 func GuardGOROOT(path, home string) (resolved string, state GOROOTState, err error) {
 	return newArchiveInstaller().guard(path, home)
 }
@@ -131,21 +132,52 @@ func (i *archiveInstaller) checkParent(resolved string) error {
 	if i.euid() != 0 {
 		return nil
 	}
-	parent := filepath.Dir(resolved)
-	info, err := os.Stat(parent)
-	if err != nil {
-		return installFailed("inspect "+parent, err)
-	}
-	owner, known := i.ownerOf(info)
+	return checkRootTrust(resolved, i.lstat, i.ownerOf)
+}
+
+// checkRootTrust applies the rule of a run as root to the parent of the resolved target and to
+// every directory above it: a user who can change any of them could put a directory of their
+// own in place of the parent, and with it replace what root installs there. It returns
+// ErrUnsafeGOROOT naming the first one that fails, and ErrInstallFailed when one cannot be
+// inspected.
+func checkRootTrust(resolved string, lstat func(string) (fs.FileInfo, error), ownerOf func(fs.FileInfo) (int, bool)) error {
+	reason, err := untrustedDir(filepath.Dir(resolved), lstat, ownerOf, 0)
 	switch {
-	case !known:
-		return nil
-	case owner != 0:
-		return unsafeGOROOT(resolved, "its parent %s is owned by user %d, not by root, which is who is installing", parent, owner)
-	case info.Mode().Perm()&0o022 != 0 && info.Mode()&fs.ModeSticky == 0:
-		return unsafeGOROOT(resolved, "its parent %s is writable by its group or by others, who could replace what is installed there", parent)
+	case err != nil:
+		return err
+	case reason != "":
+		return unsafeGOROOT(resolved, "%s, so someone other than root could replace what root installs there", reason)
 	}
 	return nil
+}
+
+// untrustedDir walks from dir, an absolute path without symbolic links, up to the root of its
+// file system, and describes the first directory that a user other than root or trusted could
+// change: one owned by another user, one writable by its group or by others that is not
+// sticky (in a sticky one, such as /tmp, others cannot rename what they do not own), or
+// something that is not a directory. It returns "" when there is none, and also as soon as the
+// owner of a directory cannot be told (Windows). An lstat that fails is ErrInstallFailed.
+func untrustedDir(dir string, lstat func(string) (fs.FileInfo, error), ownerOf func(fs.FileInfo) (int, bool), trusted int) (string, error) {
+	for d := dir; ; d = filepath.Dir(d) {
+		info, err := lstat(d)
+		if err != nil {
+			return "", installFailed("inspect "+d, err)
+		}
+		owner, known := ownerOf(info)
+		switch {
+		case !info.IsDir():
+			return fmt.Sprintf("%s is not a directory", d), nil
+		case !known:
+			return "", nil
+		case owner != 0 && owner != trusted:
+			return fmt.Sprintf("%s is owned by user %d", d, owner), nil
+		case info.Mode().Perm()&0o022 != 0 && info.Mode()&fs.ModeSticky == 0:
+			return fmt.Sprintf("%s is writable by its group or by others and is not sticky", d), nil
+		}
+		if filepath.Dir(d) == d {
+			return "", nil
+		}
+	}
 }
 
 func isEmptyDir(path string) (bool, error) {
