@@ -5,12 +5,14 @@ package install
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -147,6 +149,9 @@ func TestArchiveInstallHoldsSignals(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			if signal.Ignored(tc.signal) {
+				t.Skipf("%v is ignored here, as in a background job or under nohup, so it is not held", tc.signal)
+			}
 			f := newArchiveFixture(t)
 			f.writeGoRoot(t, f.goroot, "go1.20")
 			opts := f.options(f.artifact(t, archiveTarGz(t, archiveGoEntries("go1.27.5"))), ArchiveFormatTarGz, "go1.27.5")
@@ -176,6 +181,9 @@ func TestArchiveInstallHoldsSignals(t *testing.T) {
 
 // TestHoldSignals checks that the hold ends: after release a new hold sees no old signal.
 func TestHoldSignals(t *testing.T) {
+	if signal.Ignored(os.Interrupt) {
+		t.Skip("SIGINT is ignored here, as in a background job, so it is not held")
+	}
 	release := holdSignals()
 	archiveSignalSelf(t, syscall.SIGINT)
 	if sig := release(); sig != syscall.SIGINT {
@@ -210,6 +218,62 @@ func TestHoldSignalsRestoresTheDefault(t *testing.T) {
 	if status, ok := exit.Sys().(syscall.WaitStatus); !ok || !status.Signaled() || status.Signal() != syscall.SIGINT {
 		t.Errorf("the child ended with %v, want it to be killed by SIGINT", exit)
 	}
+}
+
+// TestHoldSignalsLeavesIgnoredSignals checks that a signal the process started with ignored, as
+// SIGHUP under nohup, is not held: it stays ignored and is not reported. It runs the test binary
+// as a child that ignores the signals first.
+func TestHoldSignalsLeavesIgnoredSignals(t *testing.T) {
+	if send := os.Getenv("GO_UP_INSTALL_HOLD_SEND"); send != "" {
+		holdIgnoredHelper(send, os.Getenv("GO_UP_INSTALL_HOLD_IGNORE"))
+	}
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		send   syscall.Signal
+		ignore []syscall.Signal
+	}{
+		{name: "hangup under nohup", send: syscall.SIGHUP, ignore: []syscall.Signal{syscall.SIGHUP}},
+		// With no signal left to hold, none is caught, not even one outside the set.
+		{name: "every signal ignored", send: syscall.SIGWINCH, ignore: []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ignore := make([]string, len(tc.ignore))
+			for i, sig := range tc.ignore {
+				ignore[i] = fmt.Sprint(int(sig))
+			}
+			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestHoldSignalsLeavesIgnoredSignals$")
+			cmd.Env = append(os.Environ(), fmt.Sprintf("GO_UP_INSTALL_HOLD_SEND=%d", tc.send), "GO_UP_INSTALL_HOLD_IGNORE="+strings.Join(ignore, " "))
+			out, err := cmd.Output()
+			if string(out) != "<nil>\n" || err != nil {
+				t.Errorf("the child wrote %q and ended with %v; want no signal held and the process alive", out, err)
+			}
+		})
+	}
+}
+
+// holdIgnoredHelper ignores the signals numbered in ignore, holds signals, sends itself the
+// signal numbered send and prints what the hold returns.
+func holdIgnoredHelper(send, ignore string) {
+	var sig syscall.Signal
+	if _, err := fmt.Sscan(send, &sig); err != nil {
+		os.Exit(2)
+	}
+	for _, field := range strings.Fields(ignore) {
+		var ignored syscall.Signal
+		if _, err := fmt.Sscan(field, &ignored); err != nil {
+			os.Exit(2)
+		}
+		signal.Ignore(ignored)
+	}
+	release := holdSignals()
+	_ = syscall.Kill(os.Getpid(), sig)
+	time.Sleep(200 * time.Millisecond) // a signal that is caught reaches the hold by then
+	fmt.Println(release())
+	os.Exit(0)
 }
 
 // TestArchiveInstallParentNotWritable checks that a parent that cannot be written to fails

@@ -13,10 +13,21 @@ import (
 // holdSignals defers SIGINT, SIGTERM and SIGHUP, which would otherwise end the process in the
 // middle of a swap (SIGHUP is what a terminal that is closed sends), until the returned
 // function is called. That function stops holding and returns the first signal that arrived,
-// or nil. Registering a handler is what keeps the default action from running.
+// or nil. Registering a handler is what keeps the default action from running. A signal the
+// process started with ignored, as SIGHUP under nohup, is left alone: holding it would install
+// a handler for it and report it.
 func holdSignals() (release func() os.Signal) {
+	var signals []os.Signal
+	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
+		if !signal.Ignored(sig) {
+			signals = append(signals, sig)
+		}
+	}
 	ch := make(chan os.Signal, 1)
-	signal.Notify(ch, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	if len(signals) > 0 {
+		// Notify with no signals would catch every signal.
+		signal.Notify(ch, signals...)
+	}
 	return func() os.Signal {
 		// Stop returns after every signal received so far has been delivered to ch.
 		signal.Stop(ch)
