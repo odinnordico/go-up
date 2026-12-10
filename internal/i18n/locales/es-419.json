@@ -5,5 +5,16 @@
   "error.flag_needs_argument": "La opción {{.Flag}} requiere un argumento.",
   "error.invalid_lang": "Idioma no compatible \"{{.Lang}}\"; los valores compatibles son inglés (en) y español latinoamericano (es-419).",
   "prompt.confirm_invalid": "Por favor responda sí (s) o no (n).",
-  "prompt.confirm_suffix": "[s/N]"
+  "prompt.confirm_suffix": "[s/N]",
+  "verify.ok": "Verificado: {{.Output}}",
+  "verify.path_add.fish": "Para agregar el directorio bin de Go al PATH, ejecute este comando una sola vez y abra una terminal nueva:",
+  "verify.path_add.posix": "Para agregar el directorio bin de Go al PATH, incluya esta línea en {{.File}} y abra una terminal nueva:",
+  "verify.path_add.windows": "Para agregar el directorio bin de Go ({{.Dir}}) al PATH del usuario, ejecute esto en PowerShell (no cambia nada si el directorio ya está), o agréguelo en 'Editar las variables de entorno del sistema':",
+  "verify.path_add.windows_refresh": "Las terminales abiertas antes del cambio, o desde el Explorador, pueden no ver el nuevo PATH hasta que abra una terminal nueva o cierre sesión y vuelva a iniciarla.",
+  "verify.path_missing": "Advertencia: Go se instaló en {{.Bin}}, pero el comando 'go' no se encontró en su PATH.",
+  "verify.path_missing.new_terminal": "El instalador registra {{.Dir}} para las terminales nuevas: abra una terminal nueva y ejecute 'go version'. Si 'go' sigue sin encontrarse, agregue la carpeta manualmente.",
+  "verify.reboot_required": "Go se instaló ({{.Version}}), pero Windows debe reiniciarse para completar la instalación. Reinicie su equipo y luego ejecute 'go version' para verificarlo.",
+  "verify.relative_path": "Advertencia: Go se instaló en {{.Bin}}, pero el comando 'go' en su PATH se encontró mediante una entrada relativa o vacía ({{.Path}}), que depende del directorio actual. No se ejecutó.\nElimine esa entrada de su PATH o ejecute go-up desde otro directorio: agregar el nuevo directorio bin al PATH no lo soluciona.",
+  "verify.shadowed": "Advertencia: Go se instaló en {{.Bin}}, pero el comando 'go' en su PATH apunta a {{.Path}} ({{.Version}}).\nAsegúrese de que {{.Dir}} aparezca antes que {{.OtherDir}} en su variable PATH.",
+  "verify.shadowed_unknown": "Advertencia: Go se instaló en {{.Bin}}, pero el comando 'go' en su PATH apunta a {{.Path}}, cuya versión no se pudo leer.\nAsegúrese de que {{.Dir}} aparezca antes que {{.OtherDir}} en su variable PATH."
 }

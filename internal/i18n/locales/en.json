@@ -5,5 +5,16 @@
   "error.flag_needs_argument": "Flag {{.Flag}} requires an argument.",
   "error.invalid_lang": "Unsupported language \"{{.Lang}}\"; supported values are English (en) and Latin American Spanish (es-419).",
   "prompt.confirm_invalid": "Please answer yes (y) or no (n).",
-  "prompt.confirm_suffix": "[y/N]"
+  "prompt.confirm_suffix": "[y/N]",
+  "verify.ok": "Verified: {{.Output}}",
+  "verify.path_add.fish": "To add Go's bin directory to your PATH, run this command once and open a new terminal:",
+  "verify.path_add.posix": "To add Go's bin directory to your PATH, append this line to {{.File}} and open a new terminal:",
+  "verify.path_add.windows": "To add Go's bin directory ({{.Dir}}) to your user PATH, run this in PowerShell (it changes nothing if the directory is already there), or add it in 'Edit the system environment variables':",
+  "verify.path_add.windows_refresh": "Terminals opened before the change, or from Explorer, may not see the new PATH until you open a new terminal or sign out and back in.",
+  "verify.path_missing": "Warning: Go was installed to {{.Bin}}, but 'go' was not found on your PATH.",
+  "verify.path_missing.new_terminal": "The installer registers {{.Dir}} for new terminals: open a new terminal and run 'go version'. If 'go' is still not found, add the folder manually.",
+  "verify.reboot_required": "Go was installed ({{.Version}}), but Windows must restart to finish the installation. Restart your computer, then run 'go version' to verify it.",
+  "verify.relative_path": "Warning: Go was installed to {{.Bin}}, but 'go' on your PATH was found through a relative or empty entry ({{.Path}}), which depends on the current directory. It was not run.\nRemove that entry from your PATH, or run go-up from another directory: adding the new bin directory to PATH cannot fix it.",
+  "verify.shadowed": "Warning: Go was installed to {{.Bin}}, but 'go' on your PATH resolves to {{.Path}} ({{.Version}}).\nEnsure {{.Dir}} appears before {{.OtherDir}} in your PATH.",
+  "verify.shadowed_unknown": "Warning: Go was installed to {{.Bin}}, but 'go' on your PATH resolves to {{.Path}}, whose version could not be read.\nEnsure {{.Dir}} appears before {{.OtherDir}} in your PATH."
 }
