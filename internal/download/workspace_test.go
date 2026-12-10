@@ -196,3 +196,46 @@ func TestWorkspaceClose(t *testing.T) {
 		})
 	}
 }
+
+// TestWorkspaceKeep checks that a kept workspace survives Close, however often it is called,
+// with everything in it, so that an installer that may still be reading a file finds it.
+func TestWorkspaceKeep(t *testing.T) {
+	tests := []struct {
+		name  string
+		keeps int
+	}{
+		{name: "kept once", keeps: 1},
+		{name: "kept twice", keeps: 2},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tmp := privateTempDir(t)
+			ws, err := NewWorkspace()
+			if err != nil {
+				t.Fatalf("NewWorkspace failed: %v", err)
+			}
+			t.Cleanup(func() { _ = os.RemoveAll(ws.Dir()) })
+			artifact := filepath.Join(ws.Dir(), "go.msi")
+			if err := os.WriteFile(artifact, []byte("data"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			for i := range tc.keeps {
+				if got := ws.Keep(); got != ws.Dir() {
+					t.Errorf("Keep #%d = %q, want the directory %q", i+1, got, ws.Dir())
+				}
+			}
+			for i := range 2 {
+				if err := ws.Close(); err != nil {
+					t.Fatalf("Close #%d of a kept workspace failed: %v", i+1, err)
+				}
+			}
+			if data, err := os.ReadFile(artifact); err != nil || string(data) != "data" {
+				t.Errorf("after Close the kept file holds %q, %v; want it untouched", data, err)
+			}
+			if left := leftovers(t, tmp); len(left) != 1 || left[0] != filepath.Base(ws.Dir()) {
+				t.Errorf("temporary directory holds %q, want only the kept workspace", left)
+			}
+		})
+	}
+}

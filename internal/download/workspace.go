@@ -7,9 +7,11 @@ import (
 )
 
 // Workspace is the temporary directory of one run. Everything a run downloads goes
-// inside it, so that removing the directory removes every trace.
+// inside it, so that removing the directory removes every trace. Its methods must not be
+// called concurrently.
 type Workspace struct {
-	dir string
+	dir  string
+	kept bool
 }
 
 // NewWorkspace creates a private (mode 0700) directory named go-up-* in the system's
@@ -30,6 +32,19 @@ func NewWorkspace() (*Workspace, error) {
 // Dir returns the path of the directory.
 func (w *Workspace) Dir() string { return w.dir }
 
-// Close removes the directory and everything in it. It can be called more than once,
-// and succeeds when the directory is already gone.
-func (w *Workspace) Close() error { return os.RemoveAll(w.dir) }
+// Keep makes Close leave the directory and everything in it in place, and returns its path
+// for the user to be told about. It is for a file that another program may still be
+// reading, such as an installer that go-up stopped waiting for.
+func (w *Workspace) Keep() string {
+	w.kept = true
+	return w.dir
+}
+
+// Close removes the directory and everything in it, unless Keep was called. It can be
+// called more than once, and succeeds when the directory is already gone.
+func (w *Workspace) Close() error {
+	if w.kept {
+		return nil
+	}
+	return os.RemoveAll(w.dir)
+}

@@ -17,6 +17,11 @@
 // handler is released after the first signal, so a second Ctrl-C ends the process
 // instead of waiting for the cleanup.
 //
+// When a native installer that go-up stopped waiting for may still be reading the
+// artifact (install.NativeResult.KeepArtifact), the caller calls ws.Keep before it
+// returns: the deferred Close then leaves the directory in place, and Keep returns the
+// path to tell the user.
+//
 // Errors carry no localized text. Callers map the sentinel errors to user-facing codes:
 // ErrNetwork to "network", ErrChecksumMismatch to "checksum_mismatch", and a wrapped
 // context error to "interrupted".
