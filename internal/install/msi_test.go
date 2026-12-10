@@ -65,8 +65,8 @@ func TestMSICommandLineRejectsUnquotablePaths(t *testing.T) {
 	}
 }
 
-// msiFixture prepares the silent installation of a verified .msi by an elevated process: the
-// private directories are made in f.base, and lockFile records what it locks.
+// msiFixture prepares the installation of a verified .msi by an elevated process: the private
+// directories are made in f.base, and lockFile records what it locks.
 func msiFixture(t *testing.T) (*privFixture, *nativeInstaller, *[]*os.File) {
 	f := newPrivFixture(t)
 	n := f.installer(t)
@@ -85,6 +85,31 @@ func msiFixture(t *testing.T) (*privFixture, *nativeInstaller, *[]*os.File) {
 // msiOptions are the options of f's .msi.
 func (f *privFixture) msiOptions(silent bool) NativeOptions {
 	return NativeOptions{Kind: KindMSI, Artifact: f.artifact, SHA256: f.sum, Silent: silent}
+}
+
+// msiModes are the ways msiexec runs: on a private copy when go-up is elevated, silent or not,
+// and on the artifact otherwise, which only an interactive installation allows.
+type msiMode struct {
+	name             string
+	silent, elevated bool
+}
+
+var msiModes = []msiMode{
+	{name: "silent", silent: true, elevated: true},
+	{name: "interactive, elevated", elevated: true},
+	{name: "interactive, not elevated"},
+}
+
+// apply makes n elevated or not as m says; a process that is not elevated makes no private
+// copy.
+func (m msiMode) apply(t *testing.T, n *nativeInstaller) {
+	n.elevated = func() bool { return m.elevated }
+	if !m.elevated {
+		n.adminTemp = func() (string, error) {
+			t.Error("a private copy is made for a process that is not elevated")
+			return "", errors.New("not elevated")
+		}
+	}
 }
 
 // privateMSI checks that msiexec ran on the private copy of f's .msi, and that it was locked
@@ -122,17 +147,18 @@ func TestInstallMSIExitStatus(t *testing.T) {
 		{code: 1, wantFailed: true},
 	}
 	for _, tt := range tests {
-		for _, silent := range []bool{false, true} {
-			t.Run(fmt.Sprintf("status %d, silent %v", tt.code, silent), func(t *testing.T) {
+		for _, m := range msiModes {
+			t.Run(fmt.Sprintf("status %d, %s", tt.code, m.name), func(t *testing.T) {
 				f, n, locks := msiFixture(t)
+				m.apply(t, n)
 				var cmds []*exec.Cmd
 				n.run = func(ctx context.Context, cmd *exec.Cmd) (int, error) {
-					if silent {
+					if m.elevated {
 						f.privateMSI(t, cmd, *locks)
 					}
 					return recorder(&cmds, tt.code, nil)(ctx, cmd)
 				}
-				res, err := n.installMSI(t.Context(), f.msiOptions(silent), NativeResult{})
+				res, err := n.installMSI(t.Context(), f.msiOptions(m.silent), NativeResult{})
 
 				if (err != nil) != tt.wantFailed || tt.wantFailed && !errors.Is(err, ErrInstallFailed) {
 					t.Errorf("installMSI() error = %v, want failure %v", err, tt.wantFailed)
@@ -149,10 +175,10 @@ func TestInstallMSIExitStatus(t *testing.T) {
 				if len(cmds) != 1 || cmds[0].Path != testMSIExec || cmds[0].Stdout != os.Stderr || cmds[0].Stderr != os.Stderr {
 					t.Fatalf("commands %v, want msiexec with its output on stderr", cmds)
 				}
-				if !silent && msiCmdLine(cmds[0]) != `"`+testMSIExec+`" /i "`+f.artifact+`"` {
+				if !m.elevated && msiCmdLine(cmds[0]) != `"`+testMSIExec+`" /i "`+f.artifact+`"` {
 					t.Errorf("msiexec ran %q, want it on the artifact", msiCmdLine(cmds[0]))
 				}
-				if silent && (*locks)[0].Fd() != ^uintptr(0) {
+				if m.elevated && (*locks)[0].Fd() != ^uintptr(0) {
 					t.Error("the private copy is still locked")
 				}
 				f.assertClean(t)
@@ -175,28 +201,30 @@ func TestInstallMSIPrivateRetriesWithoutTheLock(t *testing.T) {
 		{name: "the package cannot be opened at all", codes: []int{1619, 1619}, wantExit: 1619},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			f, n, locks := msiFixture(t)
-			runs := 0
-			n.run = func(_ context.Context, cmd *exec.Cmd) (int, error) {
-				runs++
-				if locked := (*locks)[0].Fd() != ^uintptr(0); locked != (runs == 1) {
-					t.Errorf("run %d: the copy is locked %v, want only for the first", runs, locked)
+		for _, silent := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, silent %v", tt.name, silent), func(t *testing.T) {
+				f, n, locks := msiFixture(t)
+				runs := 0
+				n.run = func(_ context.Context, cmd *exec.Cmd) (int, error) {
+					runs++
+					if locked := (*locks)[0].Fd() != ^uintptr(0); locked != (runs == 1) {
+						t.Errorf("run %d: the copy is locked %v, want only for the first", runs, locked)
+					}
+					return tt.codes[runs-1], nil
 				}
-				return tt.codes[runs-1], nil
-			}
-			res, err := n.installMSI(t.Context(), f.msiOptions(true), NativeResult{})
-			exit, _ := errors.AsType[*InstallerExitError](err)
-			switch {
-			case runs != 2:
-				t.Errorf("msiexec ran %d times, want twice", runs)
-			case tt.wantExit != 0 && (exit == nil || exit.Code != tt.wantExit):
-				t.Errorf("installMSI() error = %v, want msiexec's status %d", err, tt.wantExit)
-			case tt.wantExit == 0 && (err != nil || res.Status != tt.wantStatus):
-				t.Errorf("installMSI() = %+v, %v; want status %q", res, err, tt.wantStatus)
-			}
-			f.assertClean(t)
-		})
+				res, err := n.installMSI(t.Context(), f.msiOptions(silent), NativeResult{})
+				exit, _ := errors.AsType[*InstallerExitError](err)
+				switch {
+				case runs != 2:
+					t.Errorf("msiexec ran %d times, want twice", runs)
+				case tt.wantExit != 0 && (exit == nil || exit.Code != tt.wantExit):
+					t.Errorf("installMSI() error = %v, want msiexec's status %d", err, tt.wantExit)
+				case tt.wantExit == 0 && (err != nil || res.Status != tt.wantStatus):
+					t.Errorf("installMSI() = %+v, %v; want status %q", res, err, tt.wantStatus)
+				}
+				f.assertClean(t)
+			})
+		}
 	}
 }
 
@@ -234,11 +262,10 @@ func TestInstallMSIPrivateFailures(t *testing.T) {
 	}
 }
 
-// TestInstallMSIPrivateInterrupted checks that the private copy is left, and named, when go-up
-// stops waiting for msiexec, which may still be reading it.
-// TestInstallMSIPrivateInterrupted checks a silent msiexec when ctx ends: while go-up waits, the
-// private copy is kept, since msiexec may still read it, and named; when msiexec ends at the
-// same moment, its status is the result and the copy is removed.
+// TestInstallMSIPrivateInterrupted checks msiexec on a private copy, silent or not, when ctx
+// ends: while go-up waits, the private copy is kept, since msiexec may still read it, and named,
+// and the artifact is not, since nothing reads it; when msiexec ends at the same moment, its
+// status is the result and the copy is removed.
 func TestInstallMSIPrivateInterrupted(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -248,37 +275,39 @@ func TestInstallMSIPrivateInterrupted(t *testing.T) {
 		{name: "msiexec ended at the same moment"},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			f, n, _ := msiFixture(t)
-			ctx, cancel := context.WithCancel(t.Context())
-			var copyDir string
-			n.run = func(ctx context.Context, cmd *exec.Cmd) (int, error) {
-				path, _, _ := strings.Cut(strings.TrimPrefix(msiCmdLine(cmd), `"`+testMSIExec+`" /i "`), `"`)
-				copyDir = filepath.Dir(path)
-				cancel()
-				if tt.stopped {
-					return -1, ctx.Err()
+		for _, silent := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, silent %v", tt.name, silent), func(t *testing.T) {
+				f, n, _ := msiFixture(t)
+				ctx, cancel := context.WithCancel(t.Context())
+				var copyDir string
+				n.run = func(ctx context.Context, cmd *exec.Cmd) (int, error) {
+					path, _, _ := strings.Cut(strings.TrimPrefix(msiCmdLine(cmd), `"`+testMSIExec+`" /i "`), `"`)
+					copyDir = filepath.Dir(path)
+					cancel()
+					if tt.stopped {
+						return -1, ctx.Err()
+					}
+					return 0, nil
 				}
-				return 0, nil
-			}
-			res, err := n.installMSI(ctx, f.msiOptions(true), NativeResult{})
-			if !tt.stopped {
-				if err != nil || !reflect.DeepEqual(res, NativeResult{Status: NativeInstalled}) {
-					t.Errorf("installMSI() = %+v, %v; want installed", res, err)
+				res, err := n.installMSI(ctx, f.msiOptions(silent), NativeResult{})
+				if !tt.stopped {
+					if err != nil || !reflect.DeepEqual(res, NativeResult{Status: NativeInstalled}) {
+						t.Errorf("installMSI() = %+v, %v; want installed", res, err)
+					}
+					if _, err := os.Stat(copyDir); !errors.Is(err, fs.ErrNotExist) {
+						t.Errorf("the private directory is left: %v", err)
+					}
+					return
 				}
-				if _, err := os.Stat(copyDir); !errors.Is(err, fs.ErrNotExist) {
-					t.Errorf("the private directory is left: %v", err)
+				want := NativeResult{Warnings: []ArchiveWarning{{Code: ArchiveWarnPrivilegedTemp, Detail: copyDir}}}
+				if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(res, want) {
+					t.Errorf("installMSI() = %+v, %v; want context.Canceled and %+v", res, err, want)
 				}
-				return
-			}
-			want := NativeResult{Warnings: []ArchiveWarning{{Code: ArchiveWarnPrivilegedTemp, Detail: copyDir}}}
-			if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(res, want) {
-				t.Errorf("installMSI() = %+v, %v; want context.Canceled and %+v", res, err, want)
-			}
-			if _, err := os.Stat(filepath.Join(copyDir, "go.msi")); err != nil {
-				t.Errorf("the private copy is gone while msiexec may read it: %v", err)
-			}
-		})
+				if _, err := os.Stat(filepath.Join(copyDir, "go.msi")); err != nil {
+					t.Errorf("the private copy is gone while msiexec may read it: %v", err)
+				}
+			})
+		}
 	}
 }
 
@@ -288,12 +317,13 @@ func TestInstallMSICommand(t *testing.T) {
 		name              string
 		silent, reinstall bool
 		elevated          bool
-		want              string // for a silent installation, after the path of the private copy
+		want              string // when elevated, after the path of the private copy
 		wantElevation     bool
 	}{
 		{name: "interactive, not elevated", want: `"C:\Windows\system32\msiexec.exe" /i "` + artifact + `"`},
-		{name: "interactive, elevated", elevated: true, want: `"C:\Windows\system32\msiexec.exe" /i "` + artifact + `"`},
-		{name: "interactive reinstall", reinstall: true, want: `"C:\Windows\system32\msiexec.exe" /i "` + artifact + `" REINSTALL=ALL REINSTALLMODE=amus`},
+		{name: "interactive reinstall, not elevated", reinstall: true, want: `"C:\Windows\system32\msiexec.exe" /i "` + artifact + `" REINSTALL=ALL REINSTALLMODE=amus`},
+		{name: "interactive, elevated", elevated: true, want: `go.msi"`},
+		{name: "interactive reinstall, elevated", reinstall: true, elevated: true, want: `go.msi" REINSTALL=ALL REINSTALLMODE=amus`},
 		{name: "silent, elevated", silent: true, elevated: true, want: `go.msi" /qn /norestart`},
 		{name: "silent reinstall, elevated", silent: true, reinstall: true, elevated: true, want: `go.msi" /qn /norestart REINSTALL=ALL REINSTALLMODE=amus`},
 		{name: "silent, not elevated", silent: true, wantElevation: true},
@@ -302,15 +332,21 @@ func TestInstallMSICommand(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f, n, locks := msiFixture(t)
 			n.elevated = func() bool { return tt.elevated }
+			if !tt.elevated {
+				n.adminTemp = func() (string, error) {
+					t.Error("a private copy is made for a process that is not elevated")
+					return "", errors.New("not elevated")
+				}
+			}
 			var cmds []*exec.Cmd
 			n.run = func(ctx context.Context, cmd *exec.Cmd) (int, error) {
-				if tt.silent {
+				if tt.elevated {
 					f.privateMSI(t, cmd, *locks)
 				}
 				return recorder(&cmds, 0, nil)(ctx, cmd)
 			}
 			opts := NativeOptions{Kind: KindMSI, Artifact: artifact, SHA256: f.sum, Silent: tt.silent, Reinstall: tt.reinstall}
-			if tt.silent {
+			if tt.elevated {
 				opts.Artifact = f.artifact
 			}
 			_, err := n.installMSI(t.Context(), opts, NativeResult{})
@@ -324,7 +360,7 @@ func TestInstallMSICommand(t *testing.T) {
 				t.Fatalf("installMSI() error = %v after %d commands, want one msiexec", err, len(cmds))
 			}
 			got := msiCmdLine(cmds[0])
-			if !tt.silent && got != tt.want || tt.silent && !strings.HasSuffix(got, tt.want) {
+			if !tt.elevated && got != tt.want || tt.elevated && !strings.HasSuffix(got, tt.want) {
 				t.Errorf("command line %q, want %q", got, tt.want)
 			}
 		})
@@ -353,7 +389,7 @@ func TestInstallMSIFailures(t *testing.T) {
 			}
 			var cmds []*exec.Cmd
 			n.run = recorder(&cmds, -1, tt.runErr)
-			res, err := n.installNative(t.Context(), NativeOptions{Kind: KindMSI, Artifact: tt.artifact})
+			res, err := n.installNative(t.Context(), NativeOptions{Kind: KindMSI, Artifact: tt.artifact, SHA256: strings.Repeat("ab", 32)})
 			if !errors.Is(err, tt.wantErr) || !errors.Is(err, ErrInstallFailed) || res.Status != "" || res.KeepArtifact {
 				t.Errorf("installNative() = %+v, %v; want %v with ErrInstallFailed", res, err, tt.wantErr)
 			}
@@ -364,11 +400,10 @@ func TestInstallMSIFailures(t *testing.T) {
 	}
 }
 
-// TestInstallMSIInterrupted checks that go-up stops waiting for msiexec when the context ends,
-// and keeps the package, which Windows Installer may still be reading.
-// TestInstallMSIInterrupted checks an interactive msiexec when ctx ends: while go-up waits, it
-// stops waiting and keeps the artifact; when msiexec ends at the same moment, its status is
-// the result, since nothing reads the artifact any longer.
+// TestInstallMSIInterrupted checks an interactive msiexec run by a process that is not
+// elevated, on the artifact, when ctx ends: while go-up waits, it stops waiting and keeps the
+// artifact; when msiexec ends at the same moment, its status is the result, since nothing reads
+// the artifact any longer.
 func TestInstallMSIInterrupted(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -391,7 +426,7 @@ func TestInstallMSIInterrupted(t *testing.T) {
 				}
 				return tt.code, nil
 			}
-			res, err := n.installNative(ctx, NativeOptions{Kind: KindMSI, Artifact: `C:\Temp\go.msi`})
+			res, err := n.installNative(ctx, NativeOptions{Kind: KindMSI, Artifact: `C:\Temp\go.msi`, SHA256: strings.Repeat("ab", 32)})
 			if tt.stopped {
 				if !errors.Is(err, context.Canceled) || !res.KeepArtifact || res.Status != "" {
 					t.Errorf("installNative() = %+v, %v; want context.Canceled and the artifact kept", res, err)

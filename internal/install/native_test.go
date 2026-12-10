@@ -192,7 +192,7 @@ func noGo(context.Context) (string, error) { return "", nil }
 
 func TestInstallNativeRejectsOptions(t *testing.T) {
 	pkg := NativeOptions{Kind: KindPkg, Artifact: "/tmp/go.pkg", Version: "go1.27.5", InstalledVersion: noGo}
-	msi := NativeOptions{Kind: KindMSI, Artifact: `C:\Temp\go.msi`}
+	msi := NativeOptions{Kind: KindMSI, Artifact: `C:\Temp\go.msi`, SHA256: strings.Repeat("ab", 32)}
 	tests := []struct {
 		name string
 		goos string
@@ -212,7 +212,8 @@ func TestInstallNativeRejectsOptions(t *testing.T) {
 			o.Silent, o.Version, o.InstalledVersion = true, "", nil
 			return o
 		}},
-		{name: "silent msi without a digest", goos: "windows", opts: func() NativeOptions { o := msi; o.Silent = true; return o }},
+		{name: "msi without a digest", goos: "windows", opts: func() NativeOptions { o := msi; o.SHA256 = ""; return o }},
+		{name: "silent msi without a digest", goos: "windows", opts: func() NativeOptions { o := msi; o.Silent, o.SHA256 = true, ""; return o }},
 		{name: "silent msi with a digest in capitals", goos: "windows", opts: func() NativeOptions {
 			o := msi
 			o.Silent, o.SHA256 = true, strings.Repeat("A", 64)
@@ -238,7 +239,7 @@ func TestInstallNativeContextAlreadyDone(t *testing.T) {
 	for _, opts := range []NativeOptions{
 		{Kind: KindPkg, Artifact: "/tmp/go.pkg", Version: "go1.27.5", InstalledVersion: noGo},
 		{Kind: KindPkg, Artifact: "/tmp/go.pkg", Silent: true, InstalledVersion: noGo},
-		{Kind: KindMSI, Artifact: `C:\Temp\go.msi`},
+		{Kind: KindMSI, Artifact: `C:\Temp\go.msi`, SHA256: strings.Repeat("ab", 32)},
 	} {
 		t.Run(string(opts.Kind), func(t *testing.T) {
 			n := testNative(t, map[Kind]string{KindPkg: "darwin", KindMSI: "windows"}[opts.Kind])

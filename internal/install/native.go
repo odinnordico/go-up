@@ -85,10 +85,10 @@ type NativeOptions struct {
 	Kind Kind
 	// Artifact is the absolute path of the verified installer package.
 	Artifact string
-	// SHA256 is the published digest of the artifact, as 64 lowercase hexadecimal digits. A
-	// silent .msi, and a silent .pkg run through sudo, install a private copy that is checked
-	// against it, since the artifact can be changed by the user who downloaded it; they
-	// require it.
+	// SHA256 is the published digest of the artifact, as 64 lowercase hexadecimal digits. An
+	// .msi run by an elevated process, and a silent .pkg run through sudo, install a private
+	// copy that is checked against it, since the artifact can be changed by the user who
+	// downloaded it. Every .msi and a silent .pkg run through sudo require it.
 	SHA256 string
 	// Silent runs the installer without its user interface: installer -pkg, or msiexec
 	// /qn /norestart.
@@ -140,14 +140,16 @@ type NativeResult struct {
 	Notes []NativeNote
 	// KeepArtifact: go-up stopped waiting for the installer because ctx ended, and the
 	// installer may still be running and reading the artifact. The caller must not delete it,
-	// and should print its path.
+	// and should print its path. It is not set when the installer runs on a private copy (an
+	// .msi in an elevated process): the artifact can then be deleted, and a warning
+	// ArchiveWarnPrivilegedTemp names the private directory that is kept instead.
 	KeepArtifact bool
 	// Signal is the first SIGINT, SIGTERM or SIGHUP that arrived while a silent .pkg was being
 	// installed. They are held until installer ends, since stopping it halfway would leave no
 	// Go at all; the caller should then stop as interrupted.
 	Signal os.Signal
-	// Warnings lists what the privileged step reports, and a private copy of a silent .msi that
-	// was not removed (ArchiveWarnPrivilegedTemp).
+	// Warnings lists what the privileged step reports, and a private copy of an .msi that was
+	// not removed (ArchiveWarnPrivilegedTemp).
 	Warnings []ArchiveWarning
 }
 
@@ -274,13 +276,14 @@ func runCommand(ctx context.Context, cmd *exec.Cmd) (int, error) {
 // cancellation: opts.InstalledVersion is compared before and after, and an unchanged version
 // is NativeCancelled. A silent .pkg runs installer -pkg <file> -target / as root: through sudo
 // and the privileged step when opts.Elevation says so, or in this process, which must then be
-// root. An .msi runs msiexec /i, synchronously; a silent one needs an elevated process, and
-// runs on a private copy in a directory only administrators can use, checked against
-// opts.SHA256 and locked against writes until msiexec ends.
+// root. An .msi runs msiexec /i, synchronously; a silent one needs an elevated process. In an
+// elevated process, silent or not, msiexec runs on a private copy in a directory only
+// administrators can use, checked against opts.SHA256 and locked against writes until msiexec
+// ends.
 //
 // When ctx ends while a .pkg runs through Installer or an .msi runs, go-up stops waiting and
 // returns ctx's error: the installer may still be reading the file, so KeepArtifact is set, or
-// for the private copy of a silent .msi, the warning ArchiveWarnPrivilegedTemp names it. A
+// for the private copy of an .msi, the warning ArchiveWarnPrivilegedTemp names its directory. A
 // silent .pkg is always installed to the end, with SIGINT, SIGTERM and SIGHUP held; the first
 // one is returned in NativeResult.Signal.
 //
@@ -328,8 +331,9 @@ func (n *nativeInstaller) checkNative(opts NativeOptions) error {
 		return errors.New("install: a .pkg needs InstalledVersion")
 	case opts.Kind == KindPkg && !opts.Silent && opts.Version == "":
 		return errors.New("install: a .pkg run through Installer needs Version")
-	case opts.Kind == KindMSI && opts.Silent && !isSHA256Hex(opts.SHA256):
-		return fmt.Errorf("install: the SHA-256 %q of a silent .msi is not 64 lowercase hexadecimal digits", opts.SHA256)
+	case opts.Kind == KindMSI && !isSHA256Hex(opts.SHA256):
+		// Required whether or not a private copy is made, which depends on the process.
+		return fmt.Errorf("install: the SHA-256 %q of an .msi is not 64 lowercase hexadecimal digits", opts.SHA256)
 	}
 	return nil
 }

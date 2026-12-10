@@ -19,17 +19,18 @@ const (
 	msiRebootRequired = 3010 // ERROR_SUCCESS_REBOOT_REQUIRED: success, and a restart is needed.
 )
 
-// installMSI runs msiexec on the .msi and maps its exit status. A silent installation, which
-// needs an elevated process, runs on a private copy (see installMSIPrivate).
+// installMSI runs msiexec on the .msi and maps its exit status. In an elevated process, which a
+// silent installation needs, msiexec runs on a private copy (see installMSIPrivate).
 func (n *nativeInstaller) installMSI(ctx context.Context, opts NativeOptions, res NativeResult) (NativeResult, error) {
-	if opts.Silent && !n.elevated() {
+	elevated := n.elevated()
+	if opts.Silent && !elevated {
 		return res, &ElevationError{Reason: ElevationSilentMSI}
 	}
 	msiexec, err := n.msiexec()
 	if err != nil {
 		return res, installFailed("locate msiexec", err)
 	}
-	if opts.Silent {
+	if elevated {
 		return n.installMSIPrivate(ctx, msiexec, opts)
 	}
 	// An interactive installation does not need go-up elevated: msiexec asks for consent,
@@ -43,14 +44,16 @@ func (n *nativeInstaller) installMSI(ctx context.Context, opts NativeOptions, re
 	return msiResult(res, code, err)
 }
 
-// installMSIPrivate runs msiexec, elevated and silent, on a copy of the artifact in a directory
-// that only administrators can use: the artifact is in the user's temporary directory, where
-// processes of the user that are not elevated could replace it after it was verified. The copy
-// is checked against opts.SHA256 and held open, readable by others but not writable or
-// removable, until msiexec ends. Should msiexec fail to open the package while it is held
-// (1619), it runs once more without the hold; the directory is still private. The directory is
-// removed at the end, unless msiexec may still be reading the copy, because ctx ended: then,
-// as when the removal fails, ArchiveWarnPrivilegedTemp names it.
+// installMSIPrivate runs msiexec, elevated, silent or not, on a copy of the artifact in a
+// directory that only administrators can use: the artifact is in the user's temporary
+// directory, where processes of the user that are not elevated could replace it after it was
+// verified, and msiexec then runs it with administrator rights without asking. The copy is
+// checked against opts.SHA256 and held open, readable by others but not writable or removable,
+// until msiexec ends. Should msiexec fail to open the package while it is held (1619), it runs
+// once more without the hold; the directory is still private. The directory is removed at the
+// end, unless msiexec may still be reading the copy, because ctx ended: then, as when the
+// removal fails, ArchiveWarnPrivilegedTemp names it, and KeepArtifact is not set, since nothing
+// reads the artifact.
 func (n *nativeInstaller) installMSIPrivate(ctx context.Context, msiexec string, opts NativeOptions) (res NativeResult, err error) {
 	dir, err := n.adminTemp()
 	if err != nil {
