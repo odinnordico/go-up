@@ -143,13 +143,15 @@ Without `--json`, `check` prints the lines of [Scenario A](#scenario-a-update-av
 
 `status` is one of `installed`, `updated`, `downgraded`, `replaced`, `reinstalled`, `up_to_date`, `cancelled`. `path_verified` is `true` when `go` on `PATH` resolves to the installed binary (set to `false` when `reboot_required` is `true` until reboot completes).
 
+`previous_version` is the version detected before the run (empty for a fresh install). With `--mode=installer` over an archive installation elsewhere, which stays, it is the version in the installer's own location, and `status` describes that location: `installed` when no Go was there. `installed_version` is the version installed when the run ends: the target once it is installed, and the previous version for `up_to_date` and `cancelled`. A Go whose version is not one that `go-up` recognizes is left as it is without `--go-version`: `status` is then `up_to_date`. `goroot` is where Go is installed: for the `.msi`, the folder that Windows Installer records, which the user can change in the installer (`go-up` warns and reports the expected folder when Windows Installer does not say). `mode` is how the target is installed (`archive` or `installer`); for `up_to_date` it is the detected mode of the installed Go (`managed` for a Go that a manager owns, which is up to date). `shadow_binary` is the `go` that `PATH` resolves to when `path_shadowed` is `true`, and empty otherwise. When nothing is installed, `path_verified`, `path_shadowed` and `reboot_required` are `false`. With `--json`, `cancelled` means that the official installer was cancelled: no question is asked, since `--json` requires `--yes`. Notes, warnings, the `sudo` notice and the guidance of `PATH` verification go to stderr.
+
 ### 5.3 Error Output (`--json` on failure)
 
 ```json
 {
   "status": "error",
   "code": "package_manager_managed",
-  "message": "Go is managed by Homebrew (/opt/homebrew/bin/go). go-up does not modify package-managed installations; run 'brew upgrade go'."
+  "message": "Detected Go installed via brew (/opt/homebrew/bin/go).\ngo-up does not modify an installation that another tool manages. To update Go, run:\n  brew upgrade go\n\nTo manage Go with go-up instead, first remove the Go that brew installed."
 }
 ```
 
@@ -196,6 +198,10 @@ Without `--json`, `check` prints the lines of [Scenario A](#scenario-a-update-av
 - **Vocabulary:** Neutral Latin American technical terms (*archivo*, *carpeta*, *instalador*, *descargando*, *comprobando*, *paquete*). Avoid Spain-specific terms (*fichero*, *vosotros*, *ordenador*).
 - **Confirmation input:** Accepts `s`, `sí`, `si`, `y`, `yes` (case-insensitive) as affirmative; `n`, `no`, or Enter defaults to cancel (`[s/N]`).
 
+### Installation Flow
+
+`go-up` prints the lines of `check` up to the blank line, then asks for confirmation unless `--yes` is given. The question goes to stderr, like the progress of the download, so that it is seen when stdout is redirected; the other lines go to stdout. The progress is the line of the download: it names the file and ends with its percentage. stdin must be a terminal for the question: a console, or on Windows the terminal of Cygwin or MSYS2, such as mintty in Git Bash. Before the question, a warning says when `--mode=installer` leaves an archive installation elsewhere, which may come first on `PATH`, and the notes of the macOS installer say whether it deletes a Go in `/usr/local/go`; nothing is run before the user agrees. Enter or the end of input answers no, which ends with `Cancelled; nothing was changed.` and exit code `0`; a signal at the question ends with `interrupted`. When `sudo` will run the install step, a line says so before it runs (on stderr with `--json`). Notes about the macOS installer, warnings, and the guidance of Scenario D go to stderr. A successful run ends with one line for its status: `Go go1.27.5 installed successfully in /usr/local/go.`, `Go updated successfully to go1.27.5.`, `Go changed successfully to the earlier version go1.27.5.`, `The unrecognized Go was replaced successfully with go1.27.5.`, or `Go go1.27.5 reinstalled successfully.`. A failed rollback, or a backup that blocks the installation (`leftover_backup`), names the backup and the command that restores it.
+
 ### Sample Output Comparison
 
 #### Scenario A: Update Available (Archive Mode on Linux)
@@ -208,7 +214,7 @@ Latest Go:    go1.27.5 (linux/amd64)
 Artifact:     go1.27.5.linux-amd64.tar.gz (67.5 MiB)
 
 Update Go from go1.27.0 to go1.27.5? [y/N]: y
-Downloading go1.27.5.linux-amd64.tar.gz...
+Downloading go1.27.5.linux-amd64.tar.gz... 100% (67.5 MiB of 67.5 MiB)
 Verifying SHA-256 checksum... OK
 Administrator privileges are required to write to /usr/local. Running the install step with sudo.
 Backing up /usr/local/go and installing go1.27.5...
@@ -225,7 +231,7 @@ Go instalado:   go1.27.0 (/usr/local/go, modo: archivo)
 Paquete:        go1.27.5.linux-amd64.tar.gz (67.5 MiB)
 
 ¿Desea actualizar Go de go1.27.0 a go1.27.5? [s/N]: s
-Descargando go1.27.5.linux-amd64.tar.gz...
+Descargando go1.27.5.linux-amd64.tar.gz... 100% (67.5 MiB de 67.5 MiB)
 Verificando suma SHA-256... Correcto
 Se requieren privilegios de administrador para escribir en /usr/local. El paso de instalación se ejecutará con sudo.
 Respaldando /usr/local/go e instalando go1.27.5...
@@ -260,20 +266,20 @@ Modo:           instalador (go1.27.5.windows-amd64.msi, 63.3 MiB)
 
 **English (`--lang en`):**
 ```text
-Detected Go installed via Homebrew (/opt/homebrew/bin/go).
-go-up does not modify installations owned by a package manager. To update Go, run:
+Detected Go installed via brew (/opt/homebrew/bin/go).
+go-up does not modify an installation that another tool manages. To update Go, run:
   brew upgrade go
 
-To manage Go with go-up instead, remove the Homebrew package first.
+To manage Go with go-up instead, first remove the Go that brew installed.
 ```
 
 **Latin American Spanish (`--lang es-419`):**
 ```text
-Se detectó que Go fue instalado mediante Homebrew (/opt/homebrew/bin/go).
-go-up no modifica instalaciones administradas por un gestor de paquetes. Para actualizar Go, ejecute:
+Se detectó que Go fue instalado mediante brew (/opt/homebrew/bin/go).
+go-up no modifica instalaciones que administra otra herramienta. Para actualizar Go, ejecute:
   brew upgrade go
 
-Si prefiere administrar Go con go-up, primero elimine el paquete de Homebrew.
+Si prefiere administrar Go con go-up, primero elimine el Go que instaló brew.
 ```
 
 #### Scenario D: `PATH` Missing or Shadowed Warning

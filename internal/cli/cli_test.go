@@ -7,8 +7,13 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
+	"os"
+	"os/user"
+	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"testing"
@@ -17,6 +22,7 @@ import (
 	"github.com/odinnordico/go-up/internal/i18n"
 	"github.com/odinnordico/go-up/internal/install"
 	"github.com/odinnordico/go-up/internal/upstream"
+	"github.com/odinnordico/go-up/internal/verify"
 )
 
 // invocation is one run of the command line with a controlled environment.
@@ -44,6 +50,34 @@ type invocation struct {
 	detectErr, inspectErr error
 	// guard stands for install.GuardGOROOT; nil accepts every GOROOT.
 	guard func(path, home string) (string, install.GOROOTState, error)
+
+	// stdin is the input of the run, unless input is set, and terminal says whether it is a
+	// terminal.
+	stdin    string
+	input    io.Reader
+	terminal bool
+	// leftovers stands for install.FindLeftovers; nil finds none.
+	leftovers func(goroot string) (install.Leftovers, error)
+	// preflight stands for install.Preflight; nil needs no administrator privileges.
+	preflight func(install.PreflightOptions) (install.Elevation, error)
+	// archive and native stand for install.InstallArchive and install.InstallNative; nil installs
+	// the artifact, which must have been downloaded. sudo stands for
+	// install.InstallArchiveElevated; a run that reaches it unexpectedly fails.
+	archive func(context.Context, install.ArchiveOptions) (install.ArchiveResult, error)
+	sudo    func(context.Context, install.ArchiveOptions, install.ElevateOptions) (install.ArchiveResult, error)
+	native  func(context.Context, install.NativeOptions) (install.NativeResult, error)
+	// verify stands for verify.Verifier.Verify; nil finds the new go first on PATH.
+	verify func(context.Context, verify.Target) (verify.Result, error)
+	// goVersions are the versions that go binaries report, by path, where "" stands for a go
+	// that cannot be run; no other exists. files are the files that exist, by path; reading
+	// another fails with readErr, or fs.ErrNotExist.
+	goVersions map[string]string
+	files      map[string]string
+	readErr    error
+	// msiLocation stands for detect.Detector.MSIInstallLocation; nil finds the .msi in
+	// C:\Program Files\Go. homes are the home directories of the users, by name.
+	msiLocation func(arch string) (string, error)
+	homes       map[string]string
 }
 
 func (inv invocation) run(t *testing.T) (code int, stdout, stderr string) {
@@ -75,14 +109,24 @@ func (inv invocation) system(t *testing.T, stdout, stderr io.Writer) system {
 	if inv.feed != nil {
 		feed = inv.feed
 	}
-	guard := inv.guard
-	if guard == nil {
-		guard = acceptGOROOT
-	}
 	goos := cmp.Or(inv.goos, "darwin")
+	stdin := inv.input
+	if stdin == nil {
+		stdin = strings.NewReader(inv.stdin)
+	}
 	local := inv.local
 	if local.Mode == "" {
 		local = notInstalled(goos)
+	}
+	guard := inv.guard
+	if guard == nil {
+		// As install.GuardGOROOT does: a Go root where detection finds Go, nothing elsewhere.
+		guard = func(path, _ string) (string, install.GOROOTState, error) {
+			if target, ok := inv.targets[path]; ok && target.Installed || local.Installed && path == local.GOROOT {
+				return path, install.GOROOTRecognized, nil
+			}
+			return path, install.GOROOTAbsent, nil
+		}
 	}
 	return system{
 		stdout:       stdout,
@@ -120,12 +164,88 @@ func (inv invocation) system(t *testing.T, stdout, stderr io.Writer) system {
 		},
 		elevated:    func() bool { return inv.elevated },
 		guardGOROOT: guard,
+		stdin:       stdin,
+		terminal:    inv.terminal,
+		findLeftovers: func(goroot string) (install.Leftovers, error) {
+			if inv.leftovers == nil {
+				return install.Leftovers{}, nil
+			}
+			return inv.leftovers(goroot)
+		},
+		preflight: func(opts install.PreflightOptions) (install.Elevation, error) {
+			if inv.preflight == nil {
+				return install.ElevationNone, nil
+			}
+			return inv.preflight(opts)
+		},
+		installArchive: func(ctx context.Context, opts install.ArchiveOptions) (install.ArchiveResult, error) {
+			if inv.archive != nil {
+				return inv.archive(ctx, opts)
+			}
+			return install.ArchiveResult{GOROOT: opts.GOROOT}, downloaded(opts.Artifact)
+		},
+		installArchiveElevated: func(ctx context.Context, opts install.ArchiveOptions, el install.ElevateOptions) (install.ArchiveResult, error) {
+			if inv.sudo == nil {
+				t.Error("the archive was installed through sudo")
+				return install.ArchiveResult{}, nil
+			}
+			return inv.sudo(ctx, opts, el)
+		},
+		installNative: func(ctx context.Context, opts install.NativeOptions) (install.NativeResult, error) {
+			if inv.native != nil {
+				return inv.native(ctx, opts)
+			}
+			return install.NativeResult{Status: install.NativeInstalled}, downloaded(opts.Artifact)
+		},
+		verify: func(ctx context.Context, target verify.Target) (verify.Result, error) {
+			if inv.verify != nil {
+				return inv.verify(ctx, target)
+			}
+			if target.RebootRequired {
+				return verify.Result{Status: verify.StatusRebootRequired}, nil
+			}
+			bin := target.GOROOT + "/bin/go"
+			return verify.Result{Status: verify.StatusOK, GoBinary: bin, Version: target.Version, PathBinary: bin}, nil
+		},
+		goVersion: func(_ context.Context, goBinary string) (string, error) {
+			version, ok := inv.goVersions[goBinary]
+			switch {
+			case !ok:
+				return "", &fs.PathError{Op: "fork/exec", Path: goBinary, Err: fs.ErrNotExist}
+			case version == "":
+				return "", errors.New("exit status 2")
+			}
+			return version, nil
+		},
+		readFile: func(name string) ([]byte, error) {
+			if data, ok := inv.files[name]; ok {
+				return []byte(data), nil
+			}
+			return nil, &fs.PathError{Op: "open", Path: name, Err: cmp.Or(inv.readErr, fs.ErrNotExist)}
+		},
+		installerLocation: func(arch string) (string, error) {
+			if inv.msiLocation != nil {
+				return inv.msiLocation(arch)
+			}
+			return `C:\Program Files\Go`, nil
+		},
+		lookupHome: func(name string) (string, error) {
+			if home, ok := inv.homes[name]; ok {
+				return home, nil
+			}
+			return "", user.UnknownUserError(name)
+		},
 	}
 }
 
-// acceptGOROOT accepts every GOROOT, as install.GuardGOROOT accepts one where nothing exists.
-func acceptGOROOT(path, _ string) (string, install.GOROOTState, error) {
-	return path, install.GOROOTAbsent, nil
+// downloaded checks that the artifact at path is the file of the feed that it is named after,
+// which holds its own name.
+func downloaded(path string) error {
+	data, err := os.ReadFile(path)
+	if err == nil && string(data) != filepath.Base(path) {
+		err = fmt.Errorf("%s holds %q", path, data)
+	}
+	return err
 }
 
 // notInstalled is what detection finds on goos when no Go is installed.
@@ -188,6 +308,11 @@ func TestExitCodes(t *testing.T) {
 func TestLanguageSelection(t *testing.T) {
 	t.Parallel()
 
+	// A run without a command installs Go, after asking, which the tests decline.
+	const (
+		english = "Checking official Go releases..."
+		spanish = "Consultando las versiones oficiales de Go..."
+	)
 	tests := []struct {
 		name string
 		inv  invocation
@@ -198,22 +323,22 @@ func TestLanguageSelection(t *testing.T) {
 	}{
 		{
 			name:       "defaults to English",
-			wantStdout: "active locale: en",
+			wantStdout: english,
 		},
 		{
 			name:       "lang flag selects Spanish",
 			inv:        invocation{args: []string{"--lang", "es-419"}},
-			wantStdout: "configuración regional activa: es-419",
+			wantStdout: spanish,
 		},
 		{
 			name:       "env fallback selects Spanish",
 			inv:        invocation{env: map[string]string{"LANG": "es_MX.UTF-8"}},
-			wantStdout: "configuración regional activa: es-419",
+			wantStdout: spanish,
 		},
 		{
 			name:       "Spanish Windows UI without variables selects Spanish",
 			inv:        invocation{windowsLangs: []string{"es-MX"}},
-			wantStdout: "configuración regional activa: es-419",
+			wantStdout: spanish,
 		},
 		{
 			name:       "Spanish Windows UI localizes argument errors",
@@ -224,17 +349,17 @@ func TestLanguageSelection(t *testing.T) {
 		{
 			name:       "short flag with separate value",
 			inv:        invocation{args: []string{"-l", "es"}},
-			wantStdout: "configuración regional activa: es-419",
+			wantStdout: spanish,
 		},
 		{
 			name:       "short flag with equals value",
 			inv:        invocation{args: []string{"-l=es"}},
-			wantStdout: "configuración regional activa: es-419",
+			wantStdout: spanish,
 		},
 		{
 			name:       "short flag with attached value",
 			inv:        invocation{args: []string{"-les"}},
-			wantStdout: "configuración regional activa: es-419",
+			wantStdout: spanish,
 		},
 		{
 			name:       "short flag closing a boolean group",
@@ -250,12 +375,12 @@ func TestLanguageSelection(t *testing.T) {
 		{
 			name:       "last language flag wins",
 			inv:        invocation{args: []string{"--lang", "es", "--lang=en"}},
-			wantStdout: "active locale: en",
+			wantStdout: english,
 		},
 		{
 			name:       "overridden invalid value is not an error",
 			inv:        invocation{args: []string{"--lang=fr", "-l", "es"}},
-			wantStdout: "configuración regional activa: es-419",
+			wantStdout: spanish,
 		},
 		{
 			name:       "double dash ends flag parsing",
@@ -266,12 +391,12 @@ func TestLanguageSelection(t *testing.T) {
 		{
 			name:       "attached mode value is not read as language flag",
 			inv:        invocation{args: []string{"-minstaller"}},
-			wantStdout: "active locale: en",
+			wantStdout: english,
 		},
 		{
 			name:       "value consumed by another flag is not read as language flag",
 			inv:        invocation{args: []string{"--goroot", "--lang=es"}},
-			wantStdout: "active locale: en",
+			wantStdout: english,
 		},
 		{
 			name:       "lang flag after a subcommand",
@@ -349,7 +474,9 @@ func TestLanguageSelection(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			code, stdout, stderr := tc.inv.run(t)
+			inv := tc.inv
+			inv.terminal, inv.stdin = true, "n\n"
+			code, stdout, stderr := inv.run(t)
 			if code != tc.wantCode {
 				t.Fatalf("exit code = %d, want %d (stdout=%q stderr=%q)", code, tc.wantCode, stdout, stderr)
 			}
@@ -359,7 +486,19 @@ func TestLanguageSelection(t *testing.T) {
 			if tc.wantStderr != "" && !strings.Contains(stderr, tc.wantStderr) {
 				t.Fatalf("stderr = %q, want substring %q", stderr, tc.wantStderr)
 			}
-			if tc.wantCode == ExitOK && stderr != "" {
+			// A declined installation asked its question on stderr, in the language of the run;
+			// a run that succeeds writes nothing else there.
+			prompts := map[string]string{"Cancelled; nothing was changed.": "[y/N]: ", "Operación cancelada; no se realizó ningún cambio.": "[s/N]: "}
+			prompt := ""
+			for line, p := range prompts {
+				if strings.Contains(stdout, line) {
+					prompt = p
+				}
+			}
+			switch {
+			case prompt != "" && !strings.HasSuffix(stderr, prompt):
+				t.Fatalf("stderr = %q, want the question, ending in %q", stderr, prompt)
+			case prompt == "" && tc.wantCode == ExitOK && stderr != "":
 				t.Fatalf("stderr = %q, want nothing", stderr)
 			}
 			if tc.wantCode != ExitOK && stdout != "" {

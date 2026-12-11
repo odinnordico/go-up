@@ -1191,6 +1191,40 @@ func TestMSIUpgradeCodes(t *testing.T) {
 	}
 }
 
+func TestMSIInstallLocation(t *testing.T) {
+	t.Parallel()
+
+	const amd64, arm64 = "{22ea7650-4ac6-4001-bf29-f4b8775db1c0}", "{21ade9a3-3fdd-4ba6-bea6-c85abadc9488}"
+	failed := errors.New("MsiEnumRelatedProductsW: access denied")
+	tests := []struct {
+		name, arch string
+		msi        map[string][]string
+		msiErr     error
+		want, err  string
+	}{
+		{name: "amd64", arch: "amd64", msi: map[string][]string{amd64: {`D:\Tools\Go\`}, arm64: {`C:\Program Files\Go\`}}, want: `D:\Tools\Go`},
+		{name: "arm64", arch: "arm64", msi: map[string][]string{amd64: {`D:\Tools\Go\`}, arm64: {`C:\Program Files\Go\`}}, want: `C:\Program Files\Go`},
+		{name: "location without a separator at the end", arch: "amd64", msi: map[string][]string{amd64: {`C:\Go`}}, want: `C:\Go`},
+		{name: "drive root", arch: "amd64", msi: map[string][]string{amd64: {`E:\`}}, want: `E:\`},
+		{name: "product without a location first", arch: "amd64", msi: map[string][]string{amd64: {"", `C:\Go\`}}, want: `C:\Go`},
+		{name: "no product", arch: "amd64", msi: map[string][]string{arm64: {`C:\Go\`}}},
+		{name: "products without a location", arch: "amd64", msi: map[string][]string{amd64: {""}}},
+		{name: "failed query", arch: "amd64", msiErr: failed, err: failed.Error()},
+		{name: "architecture without an official .msi code", arch: "386", msi: map[string][]string{amd64: {`C:\Go\`}}, err: `no UpgradeCode of the official Go installer for "386"`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFake("windows")
+			f.msi, f.msiErr = tc.msi, tc.msiErr
+			got, err := f.detector().MSIInstallLocation(tc.arch)
+			if got != tc.want || (err == nil) != (tc.err == "") || err != nil && !strings.Contains(err.Error(), tc.err) {
+				t.Errorf("MSIInstallLocation(%q) = %q, %v; want %q, %q", tc.arch, got, err, tc.want, tc.err)
+			}
+		})
+	}
+}
+
 // TestDetectGOROOTValidation covers a go that is not what its location
 // suggests: a wrapper script, a binary copied out of its tree, or a binary
 // whose layout says nothing about GOROOT. The layout is trusted only when it

@@ -20,21 +20,23 @@ import (
 
 // Codes of the errors that go-up reports (CLI.md §5.3).
 const (
-	codeArtifactNotFound   = "artifact_not_found"
-	codeChecksumMismatch   = "checksum_mismatch"
-	codeElevationRequired  = "elevation_required"
-	codeFilesystem         = "filesystem_error"
-	codeInstallFailed      = "install_failed"
-	codeInternal           = "internal_error"
-	codeInterrupted        = "interrupted"
-	codeInvalidArguments   = "invalid_arguments"
-	codeLeftoverBackup     = "leftover_backup"
-	codeNetwork            = "network"
-	codeRollbackFailed     = "rollback_failed"
-	codeUnsafeGOROOT       = "unsafe_goroot"
-	codeUnsupportedMode    = "unsupported_mode"
-	codeVerificationFailed = "verification_failed"
-	codeVersionNotFound    = "version_not_found"
+	codeArtifactNotFound      = "artifact_not_found"
+	codeChecksumMismatch      = "checksum_mismatch"
+	codeConfirmationRequired  = "confirmation_required"
+	codeElevationRequired     = "elevation_required"
+	codeFilesystem            = "filesystem_error"
+	codeInstallFailed         = "install_failed"
+	codeInternal              = "internal_error"
+	codeInterrupted           = "interrupted"
+	codeInvalidArguments      = "invalid_arguments"
+	codeLeftoverBackup        = "leftover_backup"
+	codeNetwork               = "network"
+	codePackageManagerManaged = "package_manager_managed"
+	codeRollbackFailed        = "rollback_failed"
+	codeUnsafeGOROOT          = "unsafe_goroot"
+	codeUnsupportedMode       = "unsupported_mode"
+	codeVerificationFailed    = "verification_failed"
+	codeVersionNotFound       = "version_not_found"
 )
 
 // codedError is an error that go-up describes itself, such as one in its arguments: its code

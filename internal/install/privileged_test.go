@@ -822,3 +822,18 @@ func TestDecodeReport(t *testing.T) {
 		t.Errorf("decodeReport() error = %v, want installer's exit status", err)
 	}
 }
+
+func TestGoVersionEnv(t *testing.T) {
+	t.Parallel()
+
+	want := []string{"GOTOOLCHAIN=local", "GOENV=off", "PATH=/usr/bin:/bin"}
+	env := GoVersionEnv()
+	if !slices.Equal(env, want) {
+		t.Fatalf("GoVersionEnv() = %q, want %q", env, want)
+	}
+	// The caller gets a copy of its own.
+	env[0] = "GOTOOLCHAIN=auto"
+	if !slices.Equal(GoVersionEnv(), want) {
+		t.Errorf("changing the result of GoVersionEnv changed the next one: %q", GoVersionEnv())
+	}
+}

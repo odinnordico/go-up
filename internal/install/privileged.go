@@ -355,6 +355,10 @@ func (n *nativeInstaller) copyArtifact(ctx context.Context, src, dst, want strin
 // the user's (macOS's sudo keeps HOME), and starts no process that outlives go version.
 var goVersionEnv = []string{"GOTOOLCHAIN=local", "GOENV=off", "PATH=/usr/bin:/bin"}
 
+// GoVersionEnv returns the whole environment of a go that a process running as root runs for
+// go version, the one that the privileged step gives it.
+func GoVersionEnv() []string { return slices.Clone(goVersionEnv) }
+
 // runGoVersion runs goBinary version in dir and returns the version it reports, as
 // RunGoVersion of ArchiveOptions requires: with goVersionEnv as its whole environment, and in
 // a process group of its own.

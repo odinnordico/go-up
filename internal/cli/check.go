@@ -5,11 +5,14 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/odinnordico/go-up/internal/detect"
+	"github.com/odinnordico/go-up/internal/gotool"
+	"github.com/odinnordico/go-up/internal/install"
 	"github.com/odinnordico/go-up/internal/upstream"
 )
 
@@ -41,7 +44,8 @@ type artifactReport struct {
 	URL      string `json:"url"`
 }
 
-// checkResult is what go-up check found: its document, and what the text says besides.
+// checkResult is what the check found, which the installation goes on from: its document, and
+// what the text says besides.
 type checkResult struct {
 	report checkReport
 	// local is the installation checked: the active Go, or the one at --goroot.
@@ -54,22 +58,54 @@ type checkResult struct {
 	unrecognized, newer bool
 	// requested and inspected report that --go-version and --goroot were given.
 	requested, inspected bool
+	// elsewhere is the Go that --mode=installer leaves in place, in a location other than the
+	// installer's: local is then the Go in the installer's location (DESIGN §3.3).
+	elsewhere string
+	// resolved and state are what the GOROOT guard found at the target of an archive or a
+	// .pkg: the target with its links resolved, and what it holds.
+	resolved string
+	state    install.GOROOTState
+	// release is the target release, kind the kind of file that go-up installs unless a
+	// manager owns Go, and artifact that file when the action is not none (report.Artifact).
+	release  upstream.Release
+	kind     string
+	artifact upstream.Artifact
 }
 
 // check runs go-up check: it reports the installed Go, the target release and the file that
-// go-up would install, and changes nothing. Detection, the GOROOT guard and the choice of the
-// mode come first, so that what the installation would refuse fails without a query to go.dev.
+// go-up would install, and changes nothing.
 func (a *app) check(ctx context.Context, w io.Writer, o *options) error {
+	res, err := a.resolve(ctx, w, o)
+	if err != nil {
+		return err
+	}
+	if o.exitCode && res.report.UpdateAvailable {
+		a.status = ExitUpdateAvailable
+	}
+	if o.json {
+		return writeJSON(w, &res.report)
+	}
+	return a.printCheck(w, res)
+}
+
+// resolve finds what go-up check reports and what the installation starts from: the installed
+// Go, the target release, the action and the file to install. Detection, the GOROOT guard and
+// the choice of the mode come first, so that what the installation would refuse fails without a
+// query to go.dev. The guard applies to the GOROOT given with --goroot and to /usr/local/go,
+// which the .pkg deletes, and for an installation also to the GOROOT that an archive would
+// replace. With --mode=installer over a Go installed elsewhere, the action is that of the Go in
+// the installer's location, which is the one that changes.
+func (a *app) resolve(ctx context.Context, w io.Writer, o *options) (checkResult, error) {
 	a.warnSudo()
 	active, err := a.sys.detectGo(ctx)
 	if err != nil {
-		return err
+		return checkResult{}, err
 	}
 	res := checkResult{local: active, requested: o.goVersion != "", inspected: o.goroot != ""}
 	warnings := active.Warnings
 	if res.inspected {
 		if res.local, err = a.sys.inspectGOROOT(ctx, o.goroot); err != nil {
-			return err
+			return checkResult{}, err
 		}
 		warnings = slices.Concat(warnings, res.local.Warnings)
 	}
@@ -81,33 +117,63 @@ func (a *app) check(ctx context.Context, w io.Writer, o *options) error {
 	case active.Mode == detect.ModeManaged:
 		res.owner = &active
 	}
-	var kind string
+	goroot := local.GOROOT
+	home := a.userHome()
 	if res.owner == nil {
-		// The home of the user is the process's own: check is not the privileged step.
 		if res.inspected {
-			if _, _, err := a.sys.guardGOROOT(local.GOROOT, ""); err != nil {
-				return err
+			if res.resolved, res.state, err = a.sys.guardGOROOT(local.GOROOT, home); err != nil {
+				return checkResult{}, err
 			}
 		}
-		if kind, err = a.checkKind(o, local); err != nil {
-			return err
+		if res.kind, err = a.checkKind(o, local); err != nil {
+			return checkResult{}, err
+		}
+		switch {
+		case res.kind == upstream.KindInstaller && local.Mode != detect.ModeInstaller:
+			// The installer installs Go in its own location, not over a Go elsewhere, which
+			// stays and may come first on PATH.
+			goroot = local.DefaultGOROOT
+			if local.Installed && !a.target().SamePath(local.GOROOT, goroot, filepath.EvalSymlinks) {
+				res.elsewhere = cmp.Or(local.GOROOT, local.GoBinary)
+				a.warning("warning.installer_elsewhere", map[string]string{"Path": res.elsewhere, "GOROOT": goroot})
+				if res.local, err = a.sys.inspectGOROOT(ctx, goroot); err != nil {
+					return checkResult{}, err
+				}
+				a.warn(res.local.Warnings)
+				if local = res.local; local.Mode == detect.ModeManaged {
+					res.owner = &res.local
+				}
+			}
+		case local.Mode == detect.ModeNotInstalled && local.GOROOT == "":
+			// A fresh install goes where this system's Go goes.
+			goroot = local.DefaultGOROOT
+		}
+		archive := !o.check && !res.inspected && res.kind == upstream.KindArchive
+		pkg := res.kind == upstream.KindInstaller && a.sys.goos == "darwin"
+		if res.owner == nil && (archive || pkg) {
+			if goroot == "" {
+				return checkResult{}, &codedError{code: codeUnsafeGOROOT, message: a.text("error.goroot_unknown")}
+			}
+			if res.resolved, res.state, err = a.sys.guardGOROOT(goroot, home); err != nil {
+				return checkResult{}, err
+			}
 		}
 	}
 
 	if !o.json {
 		if _, err := fmt.Fprintln(w, a.text("check.querying")); err != nil {
-			return err
+			return checkResult{}, err
 		}
 	}
-	var release upstream.Release
 	if res.requested {
-		release, err = a.sys.releases.Find(ctx, o.goVersion)
+		res.release, err = a.sys.releases.Find(ctx, o.goVersion)
 	} else {
-		release, err = a.sys.releases.Latest(ctx)
+		res.release, err = a.sys.releases.Latest(ctx)
 	}
 	if err != nil {
-		return err
+		return checkResult{}, err
 	}
+	release := res.release
 
 	current, invalid := upstream.NormalizeVersion(local.Version)
 	// Latest and Find return only versions that normalize.
@@ -121,7 +187,7 @@ func (a *app) check(ctx context.Context, w io.Writer, o *options) error {
 		action = upstream.ActionNone
 	default:
 		// The target normalizes, which is all that can fail.
-		action, _ = upstream.ResolveAction(local.Version, release.Version, upstream.ActionOptions{Explicit: res.requested})
+		action, _ = upstream.ResolveAction(local.Version, release.Version, upstream.ActionOptions{Explicit: res.requested, Force: o.force})
 		// A recognized Go that is not the target is left as it is only when it is newer and no
 		// version was requested.
 		res.newer = action == upstream.ActionNone && current != target
@@ -136,12 +202,11 @@ func (a *app) check(ctx context.Context, w io.Writer, o *options) error {
 		OS:              a.sys.goos,
 		Arch:            a.sys.goarch,
 		DetectedMode:    local.Mode,
-		GOROOT:          local.GOROOT,
+		GOROOT:          goroot,
 		GoBinary:        local.GoBinary,
 	}
 	r := &res.report
-	switch {
-	case res.owner != nil:
+	if res.owner != nil {
 		r.DetectedMode, r.PackageManager = detect.ModeManaged, res.owner.ManagerName
 		// A version manager's command names the version, through a placeholder. A package
 		// manager's moves to the latest release that the manager offers, so it is given only
@@ -149,28 +214,15 @@ func (a *app) check(ctx context.Context, w io.Writer, o *options) error {
 		if r.UpdateAvailable && !res.requested || strings.Contains(a.sys.suggestCmd(*res.owner, ""), "<version>") {
 			r.SuggestedCommand = a.sys.suggestCmd(*res.owner, release.Version)
 		}
-	case kind == upstream.KindInstaller && local.Mode != detect.ModeInstaller:
-		// The installer installs Go in its own location, not over an archive elsewhere.
-		r.GOROOT = local.DefaultGOROOT
-	case local.Mode == detect.ModeNotInstalled && local.GOROOT == "":
-		// A fresh install goes where this system's Go goes.
-		r.GOROOT = local.DefaultGOROOT
 	}
 	if res.owner == nil && action != upstream.ActionNone {
-		file, err := a.sys.releases.Artifact(release, a.sys.goos, a.sys.goarch, kind)
-		if err != nil {
-			return err
+		if res.artifact, err = a.sys.releases.Artifact(release, a.sys.goos, a.sys.goarch, res.kind); err != nil {
+			return checkResult{}, err
 		}
-		r.Artifact = &artifactReport{Filename: file.Filename, Kind: file.Kind, Size: file.Size, SHA256: file.SHA256, URL: file.URL}
+		f := res.artifact
+		r.Artifact = &artifactReport{Filename: f.Filename, Kind: f.Kind, Size: f.Size, SHA256: f.SHA256, URL: f.URL}
 	}
-
-	if o.exitCode && r.UpdateAvailable {
-		a.status = ExitUpdateAvailable
-	}
-	if o.json {
-		return writeJSON(w, r)
-	}
-	return a.printCheck(w, res)
+	return res, nil
 }
 
 // checkKind returns the kind of file that go-up would install over local (DESIGN §3.3, Mode
@@ -190,6 +242,22 @@ func (a *app) checkKind(o *options, local detect.Result) (string, error) {
 	}
 	return upstream.KindArchive, nil
 }
+
+// userHome returns the home directory of the user that go-up runs as root for through sudo,
+// which the GOROOT guard refuses as a target like the process's own (install.GuardGOROOT), or ""
+// otherwise or when it cannot be found.
+func (a *app) userHome() string {
+	name := a.sys.getenv("SUDO_USER")
+	if a.sys.goos == "windows" || name == "" || !a.sys.elevated() {
+		return ""
+	}
+	// A user that cannot be found has no home directory to protect: lookupHome returns "".
+	home, _ := a.sys.lookupHome(name)
+	return home
+}
+
+// target is the operating system whose paths go-up handles.
+func (a *app) target() gotool.OS { return gotool.OS{GOOS: a.sys.goos} }
 
 // warnSudo warns on stderr that go-up runs as root through sudo, which makes it inspect root's
 // Go rather than the user's. It does not ask for root itself: only its install step does.
@@ -212,11 +280,33 @@ func (a *app) warn(warnings []detect.Warning) {
 	}
 }
 
-// printCheck writes the text of go-up check (CLI.md §6): the installed Go, the target release
-// and the file to install, with their labels aligned, then what go-up can do.
+// printCheck writes the text of go-up check (CLI.md §6): the summary, then what go-up can do.
 func (a *app) printCheck(w io.Writer, res checkResult) error {
+	r := res.report
+	data := map[string]string{"Current": a.current(res), "Target": r.TargetVersion, "Manager": r.PackageManager, "Command": r.SuggestedCommand}
+	var b strings.Builder
+	b.WriteString(a.summary(res) + "\n" + a.msg(checkStatus(res), data) + "\n")
+	if res.owner != nil && (r.Action != upstream.ActionNone || res.unrecognized) {
+		note := "check.managed_command"
+		if r.SuggestedCommand == "" {
+			note = "check.managed_no_command"
+		}
+		b.WriteString(a.msg(note, data) + "\n")
+	}
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+// current is the version of the installed Go as the text shows it.
+func (a *app) current(res checkResult) string {
+	return cmp.Or(res.local.Version, a.text("check.unknown_version"))
+}
+
+// summary returns the lines that go-up check and the installation start with (CLI.md §6): the
+// installed Go, the target release and the file to install, with their labels aligned.
+func (a *app) summary(res checkResult) string {
 	r, local := res.report, res.local
-	current := cmp.Or(local.Version, a.text("check.unknown_version"))
+	current := a.current(res)
 	type line struct{ label, value string }
 	var lines []line
 	switch {
@@ -227,7 +317,7 @@ func (a *app) printCheck(w io.Writer, res checkResult) error {
 		}
 		where := cmp.Or(local.GOROOT, local.GoBinary)
 		lines = append(lines, line{a.text("check.label.installed"), fmt.Sprintf("%s (%s, %s)", current, where, how)})
-	case res.inspected:
+	case res.inspected || res.elsewhere != "":
 		lines = append(lines, line{value: a.msg("check.not_installed_at", map[string]string{"GOROOT": local.GOROOT})})
 	default:
 		lines = append(lines, line{value: a.text("check.not_installed")})
@@ -257,18 +347,7 @@ func (a *app) printCheck(w io.Writer, res checkResult) error {
 		}
 		b.WriteString(l.value + "\n")
 	}
-
-	data := map[string]string{"Current": current, "Target": r.TargetVersion, "Manager": r.PackageManager, "Command": r.SuggestedCommand}
-	b.WriteString("\n" + a.msg(checkStatus(res), data) + "\n")
-	if res.owner != nil && (r.Action != upstream.ActionNone || res.unrecognized) {
-		note := "check.managed_command"
-		if r.SuggestedCommand == "" {
-			note = "check.managed_no_command"
-		}
-		b.WriteString(a.msg(note, data) + "\n")
-	}
-	_, err := io.WriteString(w, b.String())
-	return err
+	return b.String()
 }
 
 // checkStatus returns the key of the line that says what go-up can do. For a managed Go, which

@@ -372,7 +372,7 @@ func TestFailWhenStdoutIsBroken(t *testing.T) {
 		{name: "completion", args: []string{"completion", "zsh"}},
 		{name: "check", args: []string{"check"}},
 		{name: "check as JSON", args: []string{"--check", "--json"}, json: true},
-		{name: "stub", args: []string{}},
+		{name: "install", args: []string{}},
 	}
 
 	for _, tc := range tests {

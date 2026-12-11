@@ -59,18 +59,34 @@ func release(version string, stable bool) upstream.Release {
 }
 
 // feed serves the release feed of go.dev: stable for ?mode=json, and all as well for
-// &include=all. It never reaches the network.
+// &include=all. It also serves the files of the feed, from /dl/ too, each holding its own name.
+// It never reaches the network.
 type feed struct {
 	stable, all []upstream.Release
 	// err fails every request, as an unreachable network does.
 	err error
+	// download, when set, answers the requests of files instead.
+	download func(r *http.Request) (*http.Response, error)
 }
 
 func (f feed) RoundTrip(r *http.Request) (*http.Response, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
-	if r.URL.Host != "go.dev" || r.URL.Path != "/dl/" || r.URL.Query().Get("mode") != "json" {
+	name, _ := strings.CutPrefix(r.URL.Path, "/dl/")
+	switch {
+	case r.URL.Host != "go.dev" || !strings.HasPrefix(r.URL.Path, "/dl/"):
+		return nil, fmt.Errorf("unexpected request %s", r.URL)
+	case name != "" && f.download != nil:
+		return f.download(r)
+	case name != "":
+		for _, rel := range slices.Concat(f.stable, f.all) {
+			if slices.ContainsFunc(rel.Files, func(f upstream.File) bool { return f.Filename == name }) {
+				return respond(r, http.StatusOK, name), nil
+			}
+		}
+		return respond(r, http.StatusNotFound, "not found"), nil
+	case r.URL.Query().Get("mode") != "json":
 		return nil, fmt.Errorf("unexpected request %s", r.URL)
 	}
 	list := f.stable
@@ -81,13 +97,40 @@ func (f feed) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: io.NopCloser(bytes.NewReader(body)), Request: r}, nil
+	return respond(r, http.StatusOK, string(body)), nil
+}
+
+// respond is the answer to r with status and body.
+func respond(r *http.Request, status int, body string) *http.Response {
+	return &http.Response{
+		StatusCode:    status,
+		Status:        fmt.Sprintf("%d %s", status, http.StatusText(status)),
+		Body:          io.NopCloser(strings.NewReader(body)),
+		ContentLength: int64(len(body)),
+		Request:       r,
+	}
 }
 
 // releases is the feed of the tests: go1.27.5 is the latest stable release.
 var releases = feed{
 	stable: []upstream.Release{release("go1.27.5", true), release("go1.26.9", true)},
 	all:    []upstream.Release{release("go1.28rc1", false), release("go1.20", true)},
+}
+
+// downloads is releases with files that can be downloaded: each holds its own name, which is
+// what its size and digest describe.
+var downloads = feed{stable: servable(releases.stable), all: servable(releases.all)}
+
+func servable(list []upstream.Release) []upstream.Release {
+	out := make([]upstream.Release, len(list))
+	for i, r := range list {
+		r.Files = slices.Clone(r.Files)
+		for j := range r.Files {
+			r.Files[j].Size = int64(len(r.Files[j].Filename))
+		}
+		out[i] = r
+	}
+	return out
 }
 
 // checkDoc is the document of CLI.md §5.1.
@@ -385,14 +428,6 @@ func TestCheckJSON(t *testing.T) {
 			inv:  invocation{args: []string{"check", "--json", "--mode", "installer"}, goos: "windows"},
 			want: checkDoc{TargetVersion: "go1.27.5", Action: "install", UpdateAvailable: true, OS: "windows", Arch: "amd64", DetectedMode: "not_installed",
 				GOROOT: `C:\Program Files\Go`, Artifact: file("go1.27.5.windows-amd64.msi", "installer", msiSize)},
-		},
-		{
-			// The installer installs Go in its own location; the archive stays where it is.
-			name: "installer mode over an archive elsewhere",
-			inv: invocation{args: []string{"check", "--json", "--mode=installer"}, goos: "windows",
-				local: installed("windows", `C:\go`, "go1.27.0", detect.ModeArchive)},
-			want: checkDoc{Installed: true, CurrentVersion: "go1.27.0", TargetVersion: "go1.27.5", Action: "upgrade", UpdateAvailable: true, OS: "windows", Arch: "amd64",
-				DetectedMode: "archive", GOROOT: `C:\Program Files\Go`, GoBinary: `C:\go\bin\go.exe`, Artifact: file("go1.27.5.windows-amd64.msi", "installer", msiSize)},
 		},
 		{
 			name: "--goroot with a Go",
@@ -1091,8 +1126,9 @@ func TestCheckGuard(t *testing.T) {
 			inv: invocation{args: []string{"check", "--json", "--goroot", file}, targets: map[string]detect.Result{file: managed("darwin", file, "go1.26.0", "asdf")}},
 		},
 		{
+			// Only the installation guards the GOROOT that an archive replaces.
 			name: "no --goroot", action: "install",
-			inv: invocation{args: []string{"check", "--json"}, guard: func(path, _ string) (string, install.GOROOTState, error) {
+			inv: invocation{args: []string{"check", "--json"}, goos: "linux", guard: func(path, _ string) (string, install.GOROOTState, error) {
 				return "", 0, fmt.Errorf("%w: %s: refused", install.ErrUnsafeGOROOT, path)
 			}},
 		},

@@ -3,6 +3,7 @@ package cli
 import (
 	"cmp"
 	"fmt"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"slices"
@@ -445,15 +446,22 @@ func TestUsageHidesHiddenCommands(t *testing.T) {
 	}
 }
 
+// expectedStderr is what a valid run writes on stderr: the question, the notes of the .pkg and
+// the progress of the download.
+var expectedStderr = regexp.MustCompile(`(?m)^(Install Go go1\.27\.5\? \[y/N\]: \n?|Note: [^\n]*\n|Downloading \S+\.\.\. \d+% \([^)]*\)\n)`)
+
 func TestValidArguments(t *testing.T) {
 	t.Parallel()
 
-	const checked = "Checking official Go releases..."
+	const (
+		checked   = "Checking official Go releases..."
+		installed = "Go go1.27.5 installed successfully"
+	)
 	tests := []struct {
 		name string
 		inv  invocation
-		// want is the stub when empty, and code the exit status of a check, which finds an
-		// installation to make.
+		// want is in stdout, the line of a declined installation when empty, and code is the
+		// exit status of a check, which finds an installation to make.
 		want string
 		code int
 	}{
@@ -463,13 +471,13 @@ func TestValidArguments(t *testing.T) {
 		{name: "installer mode on Windows", inv: invocation{args: []string{"--mode=installer", "--silent"}, goos: "windows"}},
 		{name: "--goroot with the archive mode", inv: invocation{args: []string{"--goroot", "/opt/go", "--mode=archive"}, goos: "linux"}},
 		{name: "--goroot with the default mode", inv: invocation{args: []string{"--goroot=/opt/go"}, goos: "windows"}},
-		{name: "every install flag", inv: invocation{args: []string{"-yf", "--go-version", "go1.27.5", "--unattended", "--no-elevate", "--json=false"}}},
+		{name: "every install flag", inv: invocation{args: []string{"-yf", "--go-version", "go1.27.5", "--unattended", "--no-elevate", "--json=false"}}, want: installed},
 		{
 			name: "--check with its flags", inv: invocation{args: []string{"-c", "--exit-code", "--go-version=1.28rc1", "--goroot=/opt/go", "-m", "archive"}},
 			want: checked, code: ExitUpdateAvailable,
 		},
-		{name: "--check=false with install flags", inv: invocation{args: []string{"--check=false", "--yes"}}},
-		{name: "--version=false with install flags", inv: invocation{args: []string{"--version=false", "--yes", "--mode=archive", "--goroot=/opt/go"}}},
+		{name: "--check=false with install flags", inv: invocation{args: []string{"--check=false", "--yes"}}, want: installed},
+		{name: "--version=false with install flags", inv: invocation{args: []string{"--version=false", "--yes", "--mode=archive", "--goroot=/opt/go"}}, want: installed},
 		{
 			name: "check with its flags", inv: invocation{args: []string{"check", "--exit-code", "--go-version", "1.27.5", "--mode=installer"}},
 			want: checked, code: ExitUpdateAvailable,
@@ -483,10 +491,17 @@ func TestValidArguments(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			code, stdout, stderr := tc.inv.run(t)
-			want := cmp.Or(tc.want, "active locale: en")
-			if code != tc.code || stderr != "" || !strings.Contains(stdout, want) {
+			// An installation asks first, unless --yes is given; the question is declined.
+			inv := tc.inv
+			inv.terminal, inv.stdin, inv.feed = true, "n\n", downloads
+			code, stdout, stderr := inv.run(t)
+			want := cmp.Or(tc.want, "Cancelled; nothing was changed.")
+			if code != tc.code || !strings.Contains(stdout, want) {
 				t.Fatalf("exit code = %d, stdout = %q, stderr = %q; want %d and %q", code, stdout, stderr, tc.code, want)
+			}
+			// Nothing else goes to stderr: no warning and no error.
+			if rest := expectedStderr.ReplaceAllString(stderr, ""); rest != "" {
+				t.Errorf("stderr = %q, want only the question, the notes and the progress", stderr)
 			}
 		})
 	}

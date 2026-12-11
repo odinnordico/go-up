@@ -131,9 +131,36 @@ const macOSPkgGOROOT = "/usr/local/go"
 // Official Go MSI upgrade codes for amd64 and arm64, from golang/build
 // (internal/installer/windowsmsi, installer.wxs). Both are queried, whatever
 // the architecture of go-up, so an emulated install is still recognized.
-var msiUpgradeCodes = []string{
-	"{22ea7650-4ac6-4001-bf29-f4b8775db1c0}",
-	"{21ade9a3-3fdd-4ba6-bea6-c85abadc9488}",
+var msiUpgradeCodes = []string{msiUpgradeCodeAMD64, msiUpgradeCodeARM64}
+
+const (
+	msiUpgradeCodeAMD64 = "{22ea7650-4ac6-4001-bf29-f4b8775db1c0}"
+	msiUpgradeCodeARM64 = "{21ade9a3-3fdd-4ba6-bea6-c85abadc9488}"
+)
+
+// MSIInstallLocation returns where Windows Installer records that the official
+// Go MSI for arch ("amd64" or "arm64") is installed, without a separator at the
+// end, or "" when no such product records a location. The user can choose
+// another folder than the default one in the installer.
+func (d *Detector) MSIInstallLocation(arch string) (string, error) {
+	code, ok := map[string]string{"amd64": msiUpgradeCodeAMD64, "arm64": msiUpgradeCodeARM64}[arch]
+	if !ok {
+		return "", fmt.Errorf("detect: no UpgradeCode of the official Go installer for %q", arch)
+	}
+	locations, err := d.msiLocations(code)
+	if err != nil {
+		return "", err
+	}
+	for _, location := range locations {
+		if location == "" {
+			continue
+		}
+		if trimmed := strings.TrimRight(location, `\/`); !strings.HasSuffix(trimmed, ":") {
+			return trimmed, nil
+		}
+		return location, nil
+	}
+	return "", nil
 }
 
 // Detector inspects the local system. Create it with New; every system

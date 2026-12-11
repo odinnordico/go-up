@@ -10,12 +10,12 @@ import (
 	"github.com/odinnordico/go-up/internal/upstream"
 )
 
-// options holds the values of the flags of CLI.md §2 that go-up reads so far; the rules for
-// the others need only whether they were given. go-up check defines only the flags of a check;
-// the others keep their zero value there.
+// options holds the values of the flags of CLI.md §2. go-up check defines only the flags of a
+// check; the others keep their zero value there.
 type options struct {
-	check, json, version, exitCode bool
-	goVersion, mode, goroot        string
+	check, json, version, exitCode            bool
+	yes, silent, unattended, force, noElevate bool
+	goVersion, mode, goroot                   string
 }
 
 // addCheckFlags defines the flags that go-up and go-up check share.

@@ -46,12 +46,12 @@ func (a *app) newRoot() *cobra.Command {
 	persistent.BoolP("help", "h", false, a.text("flag.help"))
 
 	f := root.Flags()
-	f.BoolP("yes", "y", false, a.text("flag.yes"))
+	f.BoolVarP(&o.yes, "yes", "y", false, a.text("flag.yes"))
 	f.BoolVarP(&o.check, "check", "c", false, a.text("flag.check"))
-	f.Bool("silent", false, a.text("flag.silent"))
-	f.Bool("unattended", false, a.text("flag.unattended"))
-	f.BoolP("force", "f", false, a.text("flag.force"))
-	f.Bool("no-elevate", false, a.text("flag.no_elevate"))
+	f.BoolVar(&o.silent, "silent", false, a.text("flag.silent"))
+	f.BoolVar(&o.unattended, "unattended", false, a.text("flag.unattended"))
+	f.BoolVarP(&o.force, "force", "f", false, a.text("flag.force"))
+	f.BoolVar(&o.noElevate, "no-elevate", false, a.text("flag.no_elevate"))
 	f.BoolVar(&o.version, "version", false, a.text("flag.version"))
 	a.addCheckFlags(f, &o)
 	// Registering fails only for a flag that does not exist or already has a function.
@@ -102,7 +102,7 @@ func (a *app) runRoot(c *cobra.Command, o *options) error {
 	if o.check {
 		return a.check(c.Context(), c.OutOrStdout(), o)
 	}
-	return a.stub(c.OutOrStdout())
+	return a.install(c.Context(), c.OutOrStdout(), o)
 }
 
 func (a *app) newVersion() *cobra.Command {

@@ -8,17 +8,20 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"os/user"
 	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/odinnordico/go-up/internal/detect"
 	"github.com/odinnordico/go-up/internal/i18n"
 	"github.com/odinnordico/go-up/internal/install"
 	"github.com/odinnordico/go-up/internal/upstream"
+	"github.com/odinnordico/go-up/internal/verify"
 )
 
 const (
@@ -50,31 +53,90 @@ type system struct {
 	suggestCmd    func(r detect.Result, target string) string
 	elevated      func() bool
 	guardGOROOT   func(path, home string) (string, install.GOROOTState, error)
+
+	// stdin is where the answer to the confirmation is read, and terminal says whether it is a
+	// terminal: go-up asks only on one.
+	stdin    io.Reader
+	terminal bool
+	// The steps of an installation stand for the functions of internal/install that they are
+	// named after, and verify for verify.Verifier.Verify. The download uses the HTTP client of
+	// releases, the default one unless tests replace it.
+	findLeftovers          func(goroot string) (install.Leftovers, error)
+	preflight              func(install.PreflightOptions) (install.Elevation, error)
+	installArchive         func(context.Context, install.ArchiveOptions) (install.ArchiveResult, error)
+	installArchiveElevated func(context.Context, install.ArchiveOptions, install.ElevateOptions) (install.ArchiveResult, error)
+	installNative          func(context.Context, install.NativeOptions) (install.NativeResult, error)
+	verify                 func(context.Context, verify.Target) (verify.Result, error)
+	// goVersion runs a go binary and returns the version it reports, such as "go1.27.5", and
+	// readFile reads a file, the VERSION file of a Go whose go cannot run.
+	goVersion func(ctx context.Context, goBinary string) (string, error)
+	readFile  func(name string) ([]byte, error)
+	// installerLocation stands for detect.Detector.MSIInstallLocation, and lookupHome returns
+	// the home directory of a user.
+	installerLocation func(arch string) (string, error)
+	lookupHome        func(username string) (string, error)
 }
 
 // Run executes the CLI with args and standard I/O streams and returns the process exit code.
-func Run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
+func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	ctx, stop := signalContext()
 	defer stop()
 
 	localizeMousetrap(os.Getenv, i18n.WindowsPreferredUILanguages)
+	return run(ctx, args, newSystem(stdin, stdout, stderr))
+}
+
+// newSystem returns the system of the process, with stdin, stdout and stderr as its streams.
+func newSystem(stdin io.Reader, stdout, stderr io.Writer) system {
 	detector := detect.New()
-	return run(ctx, args, system{
-		stdout:        stdout,
-		stderr:        stderr,
-		getenv:        os.Getenv,
-		windowsLangs:  i18n.WindowsPreferredUILanguages,
-		goos:          runtime.GOOS,
-		goarch:        runtime.GOARCH,
-		readBuildInfo: debug.ReadBuildInfo,
-		runPrivileged: install.RunPrivileged,
-		releases:      &upstream.Client{},
-		detectGo:      detector.Detect,
-		inspectGOROOT: detector.Inspect,
-		suggestCmd:    detect.Result.SuggestedUpgradeCmd,
-		elevated:      install.IsElevated,
-		guardGOROOT:   install.GuardGOROOT,
-	})
+	return system{
+		stdout:                 stdout,
+		stderr:                 stderr,
+		getenv:                 os.Getenv,
+		windowsLangs:           i18n.WindowsPreferredUILanguages,
+		goos:                   runtime.GOOS,
+		goarch:                 runtime.GOARCH,
+		readBuildInfo:          debug.ReadBuildInfo,
+		runPrivileged:          install.RunPrivileged,
+		releases:               &upstream.Client{},
+		detectGo:               detector.Detect,
+		inspectGOROOT:          detector.Inspect,
+		suggestCmd:             detect.Result.SuggestedUpgradeCmd,
+		elevated:               install.IsElevated,
+		guardGOROOT:            install.GuardGOROOT,
+		stdin:                  stdin,
+		terminal:               isTerminal(stdin),
+		findLeftovers:          install.FindLeftovers,
+		preflight:              install.Preflight,
+		installArchive:         install.InstallArchive,
+		installArchiveElevated: install.InstallArchiveElevated,
+		installNative:          install.InstallNative,
+		verify:                 verify.New().Verify,
+		goVersion: goRunner{
+			env:     goEnviron(runtime.GOOS, install.IsElevated(), os.Environ()),
+			timeout: goVersionTimeout,
+			stderr:  stderr,
+		}.version,
+		readFile:          os.ReadFile,
+		installerLocation: detector.MSIInstallLocation,
+		lookupHome:        lookupHome,
+	}
+}
+
+// lookupHome returns the home directory of the user called name.
+func lookupHome(name string) (string, error) {
+	u, err := user.Lookup(name)
+	if err != nil {
+		return "", err
+	}
+	return u.HomeDir, nil
+}
+
+// isTerminal reports whether r is a terminal: a console, or on Windows the terminal of Cygwin
+// or MSYS2, such as mintty in Git Bash, which connects programs through pipes instead.
+func isTerminal(r io.Reader) bool {
+	f, ok := r.(*os.File)
+	return ok && (term.IsTerminal(int(f.Fd())) || isCygwinTerminal(f))
 }
 
 // signalContext returns the context of a run, which SIGINT, SIGTERM and, on Unix, SIGHUP (the
@@ -199,13 +261,6 @@ func (a *app) msg(key string, data any) string {
 
 // text returns the localized message key, which takes no data.
 func (a *app) text(key string) string { return a.msg(key, nil) }
-
-// stub stands for the installation flow until it exists.
-func (a *app) stub(w io.Writer) error {
-	_, err := fmt.Fprintf(w, "%s\n%s\n", a.text("cli.stub.description"),
-		a.msg("cli.stub.not_implemented", map[string]string{"Locale": string(a.loc.Locale())}))
-	return err
-}
 
 // preParsed is what run needs from the arguments before the command tree exists: the
 // language, whether errors are to be reported as JSON, and the first flag that pflag would skip.
