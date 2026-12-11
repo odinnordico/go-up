@@ -15,9 +15,17 @@ import (
 func TestNewWiresEverySystemHook(t *testing.T) {
 	t.Parallel()
 
-	d := New()
+	goEnv := []string{"GOTOOLCHAIN=local", "GOENV=off"}
+	d := New(goEnv)
 	if d.goos != runtime.GOOS {
 		t.Errorf("goos = %q, want %q", d.goos, runtime.GOOS)
+	}
+	if !slices.Equal(d.goEnv, goEnv) {
+		t.Errorf("goEnv = %q, want %q", d.goEnv, goEnv)
+	}
+	// A nil environment would give go the environment of the process.
+	if New(nil).goEnv == nil {
+		t.Error("New(nil) left goEnv nil")
 	}
 	hooks := map[string]bool{
 		"homeDir":      d.homeDir == nil,
@@ -105,7 +113,7 @@ func TestRunCommand(t *testing.T) {
 // the test never depends on the host's package managers.
 func realFS(t *testing.T, entry, home string, run func(name string, args ...string) ([]byte, error)) *Detector {
 	t.Helper()
-	d := New()
+	d := New(nil)
 	d.env = nil
 	d.lookPath = func(string) (string, error) { return entry, nil }
 	d.homeDir = func() (string, error) { return home, nil }
@@ -251,7 +259,7 @@ func TestOwnsClassifiesRealExitStatuses(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("HELPER_EXIT", tc.exit)
-			owned, err := New().owns(context.Background(), tc.program, args...)
+			owned, err := New(nil).owns(context.Background(), tc.program, args...)
 			if owned != tc.wantOwned || (err != nil) != tc.wantErr {
 				t.Errorf("owns = (%v, %v), want owned %v and error %v", owned, err, tc.wantOwned, tc.wantErr)
 			}

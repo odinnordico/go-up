@@ -45,6 +45,7 @@ type cmdResult struct {
 type fakeSystem struct {
 	goos    string
 	env     []string
+	goEnv   []string
 	home    string
 	homeErr error
 	path    map[string]string
@@ -122,7 +123,7 @@ func (f *fakeSystem) version(root, content string) *fakeSystem {
 }
 
 func (f *fakeSystem) detector() *Detector {
-	d := &Detector{goos: f.goos, env: f.env}
+	d := &Detector{goos: f.goos, env: f.env, goEnv: f.goEnv}
 	d.homeDir = func() (string, error) {
 		if f.homeErr != nil {
 			return "", f.homeErr
@@ -823,66 +824,47 @@ func TestDetectGOROOTEnvironmentConflict(t *testing.T) {
 	}
 }
 
-func TestGoCommandsRunWithLocalToolchainAndNoGOROOT(t *testing.T) {
+// TestGoCommandsRunWithTheGoEnvironment checks that every go runs with exactly the environment
+// given for it, whatever the environment that detection reads: as root, nothing of the user's
+// reaches go, which would otherwise write in the user's home as root.
+func TestGoCommandsRunWithTheGoEnvironment(t *testing.T) {
 	t.Parallel()
 
+	read := []string{"PATH=/usr/bin", "GOROOT=/stale", "GOTOOLCHAIN=auto", "HOME=/home/u"}
 	tests := []struct {
-		name string
-		goos string
-		env  []string
-		bin  string
-		root string
-		keep []string
+		name  string
+		goEnv []string
 	}{
-		{
-			name: "linux", goos: "linux", bin: "/home/u/.asdf/shims/go", root: "/opt/goroot",
-			env:  []string{"PATH=/usr/bin", "GOROOT=/stale", "GOTOOLCHAIN=auto", "HOME=/home/u", "GOROOTX=keep"},
-			keep: []string{"PATH=/usr/bin", "HOME=/home/u", "GOROOTX=keep"},
-		},
-		{
-			name: "windows environment names are case-insensitive", goos: "windows", bin: `C:\Users\u\scoop\apps\go\current\bin\go.exe`, root: `C:\opt\goroot`,
-			env:  []string{`Path=C:\Windows`, `GoRoot=C:\stale`, `gotoolchain=go1.30`, `USERPROFILE=C:\Users\u`},
-			keep: []string{`Path=C:\Windows`, `USERPROFILE=C:\Users\u`},
-		},
-		{
-			name: "linux names are case-sensitive", goos: "linux", bin: "/home/u/.asdf/shims/go", root: "/opt/goroot",
-			env:  []string{"goroot=lowercase-is-a-different-variable", "GOROOT=/stale"},
-			keep: []string{"goroot=lowercase-is-a-different-variable"},
-		},
+		{name: "user", goEnv: []string{"PATH=/usr/bin", "HOME=/home/u", "GOTOOLCHAIN=local"}},
+		{name: "root", goEnv: []string{"GOTOOLCHAIN=local", "GOENV=off", "PATH=/usr/bin:/bin"}},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f := newFake(tc.goos).withGo(tc.bin).cmd(tc.bin+" env GOROOT", tc.root)
-			f.env = tc.env
-			if _, err := f.detector().Detect(t.Context()); err != nil {
+			const bin = "/home/u/.asdf/shims/go"
+			f := newFake("linux").withGo(bin).cmd(bin+" env GOROOT", "/opt/goroot").withEnv(read...)
+			f.goEnv = tc.goEnv
+			res, err := f.detector().Detect(t.Context())
+			if err != nil {
 				t.Fatalf("Detect failed: %v", err)
 			}
-			if len(f.calls) == 0 {
-				t.Fatal("no command was run")
-			}
+			ran := 0
 			for _, c := range f.calls {
-				if c.name != tc.bin {
+				if c.name != bin {
 					continue
 				}
-				if n := slices.Index(c.env, "GOTOOLCHAIN=local"); n < 0 || slices.Index(c.env[n+1:], "GOTOOLCHAIN=local") >= 0 {
-					t.Errorf("%s: env = %q, want GOTOOLCHAIN=local exactly once", c, c.env)
+				ran++
+				if !slices.Equal(c.env, tc.goEnv) {
+					t.Errorf("%s: env = %q, want %q", c, c.env, tc.goEnv)
 				}
-				for _, kv := range c.env {
-					name, _, _ := strings.Cut(kv, "=")
-					if (tc.goos == "windows" && strings.EqualFold(name, "GOROOT")) || name == "GOROOT" {
-						t.Errorf("%s: env contains %q, want GOROOT removed", c, kv)
-					}
-					if strings.EqualFold(name, "GOTOOLCHAIN") && kv != "GOTOOLCHAIN=local" {
-						t.Errorf("%s: env contains %q, want only GOTOOLCHAIN=local", c, kv)
-					}
-				}
-				for _, kv := range tc.keep {
-					if !slices.Contains(c.env, kv) {
-						t.Errorf("%s: env lost %q", c, kv)
-					}
-				}
+			}
+			if ran == 0 {
+				t.Fatalf("go did not run; commands run = %q", f.callStrings())
+			}
+			// Detection itself still reads the environment it was given.
+			if !slices.ContainsFunc(res.Warnings, func(w Warning) bool { return w.Code == WarnGOROOTEnvConflict && w.Detail == "/stale" }) {
+				t.Errorf("Warnings = %v, want %s for /stale", res.Warnings, WarnGOROOTEnvConflict)
 			}
 		})
 	}

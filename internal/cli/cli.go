@@ -88,7 +88,10 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 // newSystem returns the system of the process, with stdin, stdout and stderr as its streams.
 func newSystem(stdin io.Reader, stdout, stderr io.Writer) system {
-	detector := detect.New()
+	// Every go that go-up runs, to detect Go, to check an installation and to verify it, gets the
+	// same environment.
+	goEnv := goEnviron(runtime.GOOS, install.IsElevated(), os.Environ())
+	detector := detect.New(goEnv)
 	return system{
 		stdout:                 stdout,
 		stderr:                 stderr,
@@ -111,9 +114,9 @@ func newSystem(stdin io.Reader, stdout, stderr io.Writer) system {
 		installArchive:         install.InstallArchive,
 		installArchiveElevated: install.InstallArchiveElevated,
 		installNative:          install.InstallNative,
-		verify:                 verify.New().Verify,
+		verify:                 verify.New(goEnv).Verify,
 		goVersion: goRunner{
-			env:     goEnviron(runtime.GOOS, install.IsElevated(), os.Environ()),
+			env:     goEnv,
 			timeout: goVersionTimeout,
 			stderr:  stderr,
 		}.version,

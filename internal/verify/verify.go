@@ -125,7 +125,10 @@ type guide struct {
 // through a field so tests can replace it.
 type Verifier struct {
 	goos string
-	env  []string // KEY=VALUE pairs, as os.Environ returns them
+	env  []string // what the verification reads: KEY=VALUE pairs, as os.Environ returns them
+	// goEnv is the whole environment of every go that it runs. It is never nil: a nil env
+	// would give go the environment of the process.
+	goEnv []string
 
 	lookPath     func(file string) (string, error)
 	evalSymlinks func(path string) (string, error)
@@ -134,8 +137,8 @@ type Verifier struct {
 	timeout time.Duration
 }
 
-// Verify checks t. The go binary of t.GOROOT is run first, with GOTOOLCHAIN=local and
-// without GOROOT in its environment, and must report t.Version; otherwise the error wraps
+// Verify checks t. The go binary of t.GOROOT is run first, with the environment given to New,
+// and must report t.Version; otherwise the error wraps
 // ErrVerificationFailed. Then "go" is looked up on PATH: Result.Status says whether it is
 // the new binary, a different one (which is also run, to report its version), or missing.
 // A "go" that PATH reaches through a relative entry is reported as the shadow but never
@@ -223,7 +226,7 @@ var errUnexpectedOutput = errors.New("unexpected go version output")
 func (v *Verifier) goVersion(ctx context.Context, bin string) (line, token string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, v.timeout)
 	defer cancel()
-	out, err := v.run(ctx, v.target().Environ(v.env), bin, "version")
+	out, err := v.run(ctx, v.goEnv, bin, "version")
 	if err != nil {
 		err = withStderr(err)
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {

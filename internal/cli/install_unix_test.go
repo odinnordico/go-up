@@ -219,8 +219,9 @@ func TestInstallRealArchive(t *testing.T) {
 	sys := inv.system(t, &stdout, &stderr)
 	sys.releases = &upstream.Client{BaseURL: srv.URL, HTTPClient: srv.Client()}
 	sys.guardGOROOT, sys.findLeftovers, sys.preflight = install.GuardGOROOT, install.FindLeftovers, install.Preflight
-	sys.installArchive, sys.verify = install.InstallArchive, verify.New().Verify
-	sys.goVersion = goRunner{env: goEnviron(runtime.GOOS, false, os.Environ()), timeout: time.Minute, stderr: &stderr}.version
+	goEnv := goEnviron(runtime.GOOS, false, os.Environ())
+	sys.installArchive, sys.verify = install.InstallArchive, verify.New(goEnv).Verify
+	sys.goVersion = goRunner{env: goEnv, timeout: time.Minute, stderr: &stderr}.version
 	if code := run(t.Context(), inv.args, sys); code != ExitOK {
 		t.Fatalf("exit code = %d, want 0 (stdout %q, stderr %q)", code, stdout.String(), stderr.String())
 	}

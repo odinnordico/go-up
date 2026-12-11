@@ -13,12 +13,22 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/odinnordico/go-up/internal/gotool"
 )
 
 func TestNewUsesTheRealSystem(t *testing.T) {
-	v := New()
+	goEnv := []string{"GOTOOLCHAIN=local", "GOENV=off"}
+	v := New(goEnv)
 	if v.goos != runtime.GOOS {
 		t.Errorf("goos = %q, want %q", v.goos, runtime.GOOS)
+	}
+	if !slices.Equal(v.goEnv, goEnv) {
+		t.Errorf("goEnv = %q, want %q", v.goEnv, goEnv)
+	}
+	// A nil environment would give go the environment of the process.
+	if New(nil).goEnv == nil {
+		t.Error("New(nil) left goEnv nil")
 	}
 	if v.timeout != commandTimeout {
 		t.Errorf("timeout = %v, want %v", v.timeout, commandTimeout)
@@ -27,7 +37,7 @@ func TestNewUsesTheRealSystem(t *testing.T) {
 	t.Run("the environment is the process's", func(t *testing.T) {
 		t.Setenv("SHELL", "/bin/zsh")
 		t.Setenv("GO_UP_VERIFY_MARKER", "present")
-		v := New()
+		v := New(nil)
 		if got := v.target().Getenv(v.env, "SHELL"); got != "/bin/zsh" {
 			t.Errorf("SHELL = %q, want /bin/zsh", got)
 		}
@@ -47,13 +57,13 @@ func TestNewUsesTheRealSystem(t *testing.T) {
 			t.Fatalf("create %s: %v", file, err)
 		}
 		t.Setenv("PATH", dir)
-		got, err := New().lookPath("go")
+		got, err := New(nil).lookPath("go")
 		if err != nil || got != file {
 			t.Errorf("lookPath(go) = (%q, %v), want (%q, nil)", got, err, file)
 		}
 
 		t.Setenv("PATH", t.TempDir())
-		if _, err := New().lookPath("go"); !errors.Is(err, exec.ErrNotFound) {
+		if _, err := New(nil).lookPath("go"); !errors.Is(err, exec.ErrNotFound) {
 			t.Errorf("lookPath(go) with no go on PATH: error = %v, want exec.ErrNotFound", err)
 		}
 	})
@@ -67,7 +77,7 @@ func TestNewUsesTheRealSystem(t *testing.T) {
 		if root := os.Getenv("SYSTEMROOT"); root != "" {
 			env = append(env, "SYSTEMROOT="+root)
 		}
-		out, err := New().run(context.Background(), env, exe, "-test.run=^TestHelperProcess$")
+		out, err := New(nil).run(context.Background(), env, exe, "-test.run=^TestHelperProcess$")
 		if err != nil || string(out) != "local||" {
 			t.Errorf("run = (%q, %v), want (\"local||\", nil)", out, err)
 		}
@@ -223,7 +233,8 @@ func TestVerifyRunsARealGo(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			goroot := writeStub(t, tc.script)
 			t.Cleanup(func() { killRecorded(filepath.Join(goroot, "bin", "go.pid")) })
-			v := New()
+			// The environment that go-up gives go when it does not run as root.
+			v := New(gotool.OS{GOOS: runtime.GOOS}.Environ(os.Environ()))
 			v.lookPath = func(string) (string, error) { return "", exec.ErrNotFound }
 			if tc.timeout > 0 {
 				v.timeout = tc.timeout
@@ -313,7 +324,7 @@ func TestVerifyNeverRunsAGoFromTheCurrentDirectory(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("PATH", tc.path)
-			v := New()
+			v := New(gotool.OS{GOOS: runtime.GOOS}.Environ(os.Environ()))
 			res, err := v.Verify(t.Context(), Target{GOROOT: goroot, Version: "go1.27.5"})
 			if err != nil {
 				t.Fatalf("Verify failed: %v", err)
@@ -436,7 +447,7 @@ func TestVerifyWithTheRealFileSystem(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
-			v := New()
+			v := New(nil)
 			goroot, pathGo := tc.build(t, root, v)
 			v.lookPath = func(string) (string, error) { return pathGo, nil }
 			v.run = func(context.Context, []string, string, ...string) ([]byte, error) {

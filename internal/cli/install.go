@@ -584,10 +584,11 @@ type goRunner struct {
 	stderr  io.Writer
 }
 
-// goEnviron returns the environment of the go that go-up runs. It is env without GOROOT and
-// with GOTOOLCHAIN=local (gotool.OS.Environ), so that neither a go.mod nor a stale GOROOT
-// changes the answer, or, when go-up runs as root on Unix, the minimal one of the privileged
-// step (install.GoVersionEnv), so that go writes nothing as root in the user's directories.
+// goEnviron returns the environment of every go that go-up runs: detection's, the check of an
+// installation and the verification's. It is env without GOROOT and with GOTOOLCHAIN=local
+// (gotool.OS.Environ), so that neither a go.mod nor a stale GOROOT changes the answer, or, when
+// go-up runs as root on Unix, the minimal one of the privileged step (install.GoVersionEnv), so
+// that go writes nothing as root in the user's directories.
 func goEnviron(goos string, root bool, env []string) []string {
 	if goos != "windows" && root {
 		return install.GoVersionEnv()

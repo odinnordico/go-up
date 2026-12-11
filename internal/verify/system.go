@@ -12,11 +12,13 @@ import (
 	"time"
 )
 
-// New returns a Verifier backed by the real operating system.
-func New() *Verifier {
+// New returns a Verifier backed by the real operating system. goEnv is the whole environment of
+// every go that it runs; the verification itself reads the environment of the process.
+func New(goEnv []string) *Verifier {
 	return &Verifier{
 		goos:         runtime.GOOS,
 		env:          os.Environ(),
+		goEnv:        append([]string{}, goEnv...),
 		lookPath:     exec.LookPath,
 		evalSymlinks: filepath.EvalSymlinks,
 		run:          runCommand,

@@ -45,6 +45,7 @@ type cmdResult struct {
 type fakeSystem struct {
 	goos    string
 	env     []string
+	goEnv   []string
 	path    string // what "go" resolves to on PATH
 	pathErr error
 	links   map[string]string
@@ -73,7 +74,7 @@ func (f *fakeSystem) cmdErr(bin string, err error) *fakeSystem {
 }
 
 func (f *fakeSystem) verifier() *Verifier {
-	v := &Verifier{goos: f.goos, env: f.env, timeout: commandTimeout}
+	v := &Verifier{goos: f.goos, env: f.env, goEnv: f.goEnv, timeout: commandTimeout}
 	if f.timeout > 0 {
 		v.timeout = f.timeout
 	}
@@ -659,48 +660,29 @@ func TestVerifyCancellation(t *testing.T) {
 	}
 }
 
-// TestGoEnvironment checks the environment every go runs in, for the new binary and for
-// the one that shadows it.
+// TestGoEnvironment checks that every go, the new binary and the one that shadows it, runs with
+// exactly the environment given for it, whatever the environment that the verification reads:
+// as root, nothing of the user's reaches go, which would otherwise write in the user's home as
+// root.
 func TestGoEnvironment(t *testing.T) {
 	t.Parallel()
 
+	read := []string{"PATH=/usr/bin", "GOROOT=/old/go", "GOTOOLCHAIN=go1.99", "HOME=/home/u"}
 	tests := []struct {
-		name string
-		l    layout
-		env  []string
-		want []string
+		name  string
+		l     layout
+		goEnv []string
 	}{
-		{
-			name: "linux drops GOROOT and replaces GOTOOLCHAIN", l: linux,
-			env:  []string{"PATH=/usr/bin", "GOROOT=/old/go", "GOTOOLCHAIN=go1.99", "HOME=/home/u", "GOTOOLCHAIN=auto"},
-			want: []string{"PATH=/usr/bin", "HOME=/home/u", "GOTOOLCHAIN=local"},
-		},
-		{
-			name: "linux names are case-sensitive", l: linux,
-			env:  []string{"goroot=/keep", "Gotoolchain=keep"},
-			want: []string{"goroot=/keep", "Gotoolchain=keep", "GOTOOLCHAIN=local"},
-		},
-		{
-			name: "linux without an environment", l: linux,
-			want: []string{"GOTOOLCHAIN=local"},
-		},
-		{
-			name: "windows names are case-insensitive", l: windows,
-			env:  []string{`Path=C:\Windows`, `goroot=C:\old`, `GoToolchain=auto`, `GOROOT=C:\older`, `SystemRoot=C:\Windows`},
-			want: []string{`Path=C:\Windows`, `SystemRoot=C:\Windows`, "GOTOOLCHAIN=local"},
-		},
-		{
-			name: "a value that merely mentions GOROOT is kept", l: linux,
-			env:  []string{"GOROOTX=1", "MY_GOROOT=2", "NOEQUALSIGN"},
-			want: []string{"GOROOTX=1", "MY_GOROOT=2", "NOEQUALSIGN", "GOTOOLCHAIN=local"},
-		},
+		{name: "user", l: linux, goEnv: []string{"PATH=/usr/bin", "HOME=/home/u", "GOTOOLCHAIN=local"}},
+		{name: "root", l: linux, goEnv: []string{"GOTOOLCHAIN=local", "GOENV=off", "PATH=/usr/bin:/bin"}},
+		{name: "windows", l: windows, goEnv: []string{`Path=C:\Windows`, `SystemRoot=C:\Windows`, "GOTOOLCHAIN=local"}},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newFake(tc.l.goos)
-			f.env = tc.env
+			f.env, f.goEnv = read, tc.goEnv
 			f.path = "/elsewhere/go"
 			f.cmd(f.verifier().target().Join(tc.l.goroot, "bin", f.verifier().target().GoExe()), versionLine(target))
 			f.cmd("/elsewhere/go", versionLine("go1.20.0"))
@@ -712,8 +694,8 @@ func TestGoEnvironment(t *testing.T) {
 				t.Fatalf("commands run = %q, want the new go and the shadowing go", f.callStrings())
 			}
 			for _, c := range f.calls {
-				if !slices.Equal(c.env, tc.want) {
-					t.Errorf("%s ran with environment %q, want %q", c, c.env, tc.want)
+				if !slices.Equal(c.env, tc.goEnv) {
+					t.Errorf("%s ran with environment %q, want %q", c, c.env, tc.goEnv)
 				}
 			}
 		})

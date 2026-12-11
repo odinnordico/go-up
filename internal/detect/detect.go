@@ -167,7 +167,10 @@ func (d *Detector) MSIInstallLocation(arch string) (string, error) {
 // interaction goes through a field so tests can replace it.
 type Detector struct {
 	goos string
-	env  []string // KEY=VALUE pairs, as os.Environ returns them
+	env  []string // what detection reads: KEY=VALUE pairs, as os.Environ returns them
+	// goEnv is the whole environment of every go that it runs. It is never nil: a nil env
+	// would give go the environment of the process.
+	goEnv []string
 
 	homeDir      func() (string, error)
 	absPath      func(path string) (string, error)
@@ -382,7 +385,7 @@ func (d *Detector) unmanagedGOROOT(ctx context.Context, entry string, p probe, r
 
 // goEnvGOROOT asks go for its GOROOT, recording a warning on failure.
 func (d *Detector) goEnvGOROOT(ctx context.Context, goBinary string, res *Result) string {
-	out, err := d.runCmd(ctx, d.target().Environ(d.env), goBinary, "env", "GOROOT")
+	out, err := d.runCmd(ctx, d.goEnv, goBinary, "env", "GOROOT")
 	if err != nil {
 		res.warn(WarnGOROOTUnresolved, err.Error())
 		return ""
@@ -396,7 +399,7 @@ func (d *Detector) goEnvGOROOT(ctx context.Context, goBinary string, res *Result
 
 // goVersion runs go version.
 func (d *Detector) goVersion(ctx context.Context, goBinary string) (string, error) {
-	out, err := d.runCmd(ctx, d.target().Environ(d.env), goBinary, "version")
+	out, err := d.runCmd(ctx, d.goEnv, goBinary, "version")
 	if err != nil {
 		return "", err
 	}

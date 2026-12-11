@@ -12,11 +12,14 @@ import (
 
 var errUnexpectedVersionOutput = errors.New("unexpected go version output")
 
-// New returns a Detector backed by the real operating system.
-func New() *Detector {
+// New returns a Detector backed by the real operating system. goEnv is the whole environment of
+// every go that it runs (go env GOROOT, go version); detection itself reads the environment of
+// the process.
+func New(goEnv []string) *Detector {
 	return &Detector{
 		goos:         runtime.GOOS,
 		env:          os.Environ(),
+		goEnv:        append([]string{}, goEnv...),
 		homeDir:      os.UserHomeDir,
 		absPath:      filepath.Abs,
 		lookPath:     exec.LookPath,
