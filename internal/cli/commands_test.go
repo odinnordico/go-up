@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"runtime"
 	"runtime/debug"
@@ -447,9 +448,14 @@ func TestUsageHidesHiddenCommands(t *testing.T) {
 func TestValidArguments(t *testing.T) {
 	t.Parallel()
 
+	const checked = "Checking official Go releases..."
 	tests := []struct {
 		name string
 		inv  invocation
+		// want is the stub when empty, and code the exit status of a check, which finds an
+		// installation to make.
+		want string
+		code int
 	}{
 		{name: "archive mode", inv: invocation{args: []string{"--mode=archive"}, goos: "linux"}},
 		{name: "auto mode", inv: invocation{args: []string{"-m", "auto"}, goos: "linux"}},
@@ -458,13 +464,19 @@ func TestValidArguments(t *testing.T) {
 		{name: "--goroot with the archive mode", inv: invocation{args: []string{"--goroot", "/opt/go", "--mode=archive"}, goos: "linux"}},
 		{name: "--goroot with the default mode", inv: invocation{args: []string{"--goroot=/opt/go"}, goos: "windows"}},
 		{name: "every install flag", inv: invocation{args: []string{"-yf", "--go-version", "go1.27.5", "--unattended", "--no-elevate", "--json=false"}}},
-		{name: "--check with its flags", inv: invocation{args: []string{"-c", "--exit-code", "--go-version=1.28rc1", "--goroot=/opt/go", "-m", "archive"}}},
+		{
+			name: "--check with its flags", inv: invocation{args: []string{"-c", "--exit-code", "--go-version=1.28rc1", "--goroot=/opt/go", "-m", "archive"}},
+			want: checked, code: ExitUpdateAvailable,
+		},
 		{name: "--check=false with install flags", inv: invocation{args: []string{"--check=false", "--yes"}}},
 		{name: "--version=false with install flags", inv: invocation{args: []string{"--version=false", "--yes", "--mode=archive", "--goroot=/opt/go"}}},
-		{name: "check with its flags", inv: invocation{args: []string{"check", "--exit-code", "--go-version", "1.27.5", "--mode=installer"}}},
-		{name: "check with --exit-code=false", inv: invocation{args: []string{"check", "--exit-code=false"}}},
-		{name: "--exit-code before --check", inv: invocation{args: []string{"--exit-code", "--check"}}},
-		{name: "global flags before a command", inv: invocation{args: []string{"-l", "en", "check"}}},
+		{
+			name: "check with its flags", inv: invocation{args: []string{"check", "--exit-code", "--go-version", "1.27.5", "--mode=installer"}},
+			want: checked, code: ExitUpdateAvailable,
+		},
+		{name: "check with --exit-code=false", inv: invocation{args: []string{"check", "--exit-code=false"}}, want: checked},
+		{name: "--exit-code before --check", inv: invocation{args: []string{"--exit-code", "--check"}}, want: checked, code: ExitUpdateAvailable},
+		{name: "global flags before a command", inv: invocation{args: []string{"-l", "en", "check"}}, want: checked},
 		{name: "a value that looks like a test flag", inv: invocation{args: []string{"--goroot", "-test.x"}}},
 	}
 
@@ -472,8 +484,9 @@ func TestValidArguments(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			code, stdout, stderr := tc.inv.run(t)
-			if code != ExitOK || stderr != "" || !strings.Contains(stdout, "active locale: en") {
-				t.Fatalf("exit code = %d, stdout = %q, stderr = %q; want the stub", code, stdout, stderr)
+			want := cmp.Or(tc.want, "active locale: en")
+			if code != tc.code || stderr != "" || !strings.Contains(stdout, want) {
+				t.Fatalf("exit code = %d, stdout = %q, stderr = %q; want %d and %q", code, stdout, stderr, tc.code, want)
 			}
 		})
 	}

@@ -8,9 +8,15 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"net/http"
 	"runtime/debug"
 	"strings"
 	"testing"
+
+	"github.com/odinnordico/go-up/internal/detect"
+	"github.com/odinnordico/go-up/internal/i18n"
+	"github.com/odinnordico/go-up/internal/install"
+	"github.com/odinnordico/go-up/internal/upstream"
 )
 
 // invocation is one run of the command line with a controlled environment.
@@ -18,11 +24,26 @@ type invocation struct {
 	args         []string
 	env          map[string]string
 	windowsLangs []string
-	// goos defaults to darwin, where every installation mode exists.
-	goos      string
-	buildInfo *debug.BuildInfo
+	// goos defaults to darwin, where every installation mode exists, and goarch to amd64.
+	goos, goarch string
+	buildInfo    *debug.BuildInfo
 	// privileged stands for install.RunPrivileged; a run that reaches it unexpectedly fails.
 	privileged func(ctx context.Context, args []string, stdout, stderr io.Writer) error
+	// feed serves the release feed of go.dev; nil serves releases.
+	feed http.RoundTripper
+	// local is the active Go installation; when its Mode is empty, there is none.
+	local detect.Result
+	// targets are the installations at the paths given with --goroot; nothing is installed at a
+	// path that is not listed.
+	targets map[string]detect.Result
+	// command is the upgrade command of a managed installation, where <version> stands for the
+	// target version without its go prefix.
+	command  string
+	elevated bool
+	// detectErr and inspectErr fail the detection of the active Go and of the one at --goroot.
+	detectErr, inspectErr error
+	// guard stands for install.GuardGOROOT; nil accepts every GOROOT.
+	guard func(path, home string) (string, install.GOROOTState, error)
 }
 
 func (inv invocation) run(t *testing.T) (code int, stdout, stderr string) {
@@ -33,6 +54,16 @@ func (inv invocation) run(t *testing.T) (code int, stdout, stderr string) {
 func (inv invocation) runContext(t *testing.T, ctx context.Context) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
+	code = run(ctx, inv.args, inv.system(t, &out, &errOut))
+	// app.msg shows a message missing from the catalog as the error that names it.
+	if output := out.String() + errOut.String(); strings.Contains(output, i18n.ErrMessageNotFound.Error()) {
+		t.Errorf("%q wrote a message missing from the catalog: %q", inv.args, output)
+	}
+	return code, out.String(), errOut.String()
+}
+
+// system is the system of the invocation, with stdout and stderr.
+func (inv invocation) system(t *testing.T, stdout, stderr io.Writer) system {
 	privileged := inv.privileged
 	if privileged == nil {
 		privileged = func(context.Context, []string, io.Writer, io.Writer) error {
@@ -40,18 +71,73 @@ func (inv invocation) runContext(t *testing.T, ctx context.Context) (code int, s
 			return nil
 		}
 	}
-	code = run(ctx, inv.args, system{
-		stdout:       &out,
-		stderr:       &errOut,
+	var feed http.RoundTripper = releases
+	if inv.feed != nil {
+		feed = inv.feed
+	}
+	guard := inv.guard
+	if guard == nil {
+		guard = acceptGOROOT
+	}
+	goos := cmp.Or(inv.goos, "darwin")
+	local := inv.local
+	if local.Mode == "" {
+		local = notInstalled(goos)
+	}
+	return system{
+		stdout:       stdout,
+		stderr:       stderr,
 		getenv:       func(key string) string { return inv.env[key] },
 		windowsLangs: func() ([]string, error) { return inv.windowsLangs, nil },
-		goos:         cmp.Or(inv.goos, "darwin"),
+		goos:         goos,
+		goarch:       cmp.Or(inv.goarch, "amd64"),
 		readBuildInfo: func() (*debug.BuildInfo, bool) {
 			return inv.buildInfo, inv.buildInfo != nil
 		},
 		runPrivileged: privileged,
-	})
-	return code, out.String(), errOut.String()
+		releases:      &upstream.Client{HTTPClient: &http.Client{Transport: feed}},
+		detectGo: func(context.Context) (detect.Result, error) {
+			return local, inv.detectErr
+		},
+		inspectGOROOT: func(_ context.Context, goroot string) (detect.Result, error) {
+			target, ok := inv.targets[goroot]
+			if !ok {
+				target = notInstalled(goos)
+				target.GOROOT = goroot
+			}
+			return target, inv.inspectErr
+		},
+		// As detect.Result.SuggestedUpgradeCmd does.
+		suggestCmd: func(r detect.Result, target string) string {
+			version := strings.TrimPrefix(target, "go")
+			switch {
+			case r.Mode != detect.ModeManaged:
+				return ""
+			case version == "":
+				return inv.command
+			}
+			return strings.ReplaceAll(inv.command, "<version>", version)
+		},
+		elevated:    func() bool { return inv.elevated },
+		guardGOROOT: guard,
+	}
+}
+
+// acceptGOROOT accepts every GOROOT, as install.GuardGOROOT accepts one where nothing exists.
+func acceptGOROOT(path, _ string) (string, install.GOROOTState, error) {
+	return path, install.GOROOTAbsent, nil
+}
+
+// notInstalled is what detection finds on goos when no Go is installed.
+func notInstalled(goos string) detect.Result {
+	r := detect.Result{Mode: detect.ModeNotInstalled, DefaultGOROOT: "/usr/local/go", DefaultMode: detect.ModeInstaller}
+	switch goos {
+	case "windows":
+		r.DefaultGOROOT = `C:\Program Files\Go`
+	case "linux":
+		r.DefaultMode = detect.ModeArchive
+	}
+	return r
 }
 
 // errorDoc is the document of CLI.md §5.3.
@@ -77,6 +163,25 @@ func decodeOne(t *testing.T, out string, v any) {
 	}
 	if err := json.Unmarshal(value, v, json.RejectUnknownMembers(true)); err != nil {
 		t.Fatalf("decode %s: %v", value, err)
+	}
+}
+
+// TestExitCodes checks the exit statuses against CLI.md §3, on which scripts rely.
+func TestExitCodes(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		got, want int
+	}{
+		{name: "success", got: ExitOK, want: 0},
+		{name: "error", got: ExitError, want: 1},
+		{name: "update available", got: ExitUpdateAvailable, want: 2},
+	}
+	for _, tc := range tests {
+		if tc.got != tc.want {
+			t.Errorf("%s: exit status = %d, want %d", tc.name, tc.got, tc.want)
+		}
 	}
 }
 
@@ -171,7 +276,7 @@ func TestLanguageSelection(t *testing.T) {
 		{
 			name:       "lang flag after a subcommand",
 			inv:        invocation{args: []string{"check", "-l", "es"}},
-			wantStdout: "configuración regional activa: es-419",
+			wantStdout: "Consultando las versiones oficiales de Go...",
 		},
 		{
 			name:       "later flag without a value keeps the language",

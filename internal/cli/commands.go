@@ -99,6 +99,9 @@ func (a *app) runRoot(c *cobra.Command, o *options) error {
 	if o.version {
 		return a.printVersion(c.OutOrStdout(), o.json)
 	}
+	if o.check {
+		return a.check(c.Context(), c.OutOrStdout(), o)
+	}
 	return a.stub(c.OutOrStdout())
 }
 

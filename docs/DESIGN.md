@@ -58,17 +58,21 @@
 ```mermaid
 flowchart TD
     Start["Start go-up"] --> Locale["Resolve locale (en / es-419), then parse and validate flags"]
-    Locale --> Upstream["Fetch release metadata from go.dev/dl/?mode=json"]
-    Upstream --> Detect["Inspect local Go installation (PATH, GOROOT, OS receipts, package managers)"]
-    Detect --> Resolve["Resolve target version, action, mode, GOROOT and artifact"]
+    Locale --> Detect["Inspect local Go installation (PATH, GOROOT, OS receipts, package managers) and the GOROOT given with --goroot"]
+    Detect --> Owned{"Owned by a package or version manager?"}
+    Owned -- "No" --> Guard["GOROOT guard and mode selection"]
+    Guard -- "Refused" --> ExitErr["Report & exit 1"]
+    Guard -- "Passed" --> Upstream["Fetch release metadata from go.dev/dl/?mode=json"]
+    Owned -- "Yes" --> Upstream
+    Upstream --> Resolve["Resolve target version, action, GOROOT and artifact"]
     Resolve --> CheckOnly{"check?"}
     CheckOnly -- "Yes" --> PrintCheck["Output status (text or --json) & exit"]
     CheckOnly -- "No" --> Needed{"Action required?"}
     Needed -- "No" --> ExitOK["Report up to date & exit 0"]
-    Needed -- "Yes" --> PkgMgr{"Owned by a package or version manager?"}
+    Needed -- "Yes" --> PkgMgr{"Managed?"}
     PkgMgr -- "Yes" --> WarnPkg["Print the manager's command & exit 1"]
-    PkgMgr -- "No" --> Preflight["Preflight: GOROOT guard, leftover backups, permissions"]
-    Preflight -- "Failed" --> ExitErr["Report & exit 1"]
+    PkgMgr -- "No" --> Preflight["Preflight: leftover backups, permissions"]
+    Preflight -- "Failed" --> ExitErr
     Preflight -- "Passed" --> Confirm{"Confirm with user (unless --yes)"}
     Confirm -- "Declined" --> ExitCancel["Cancel & exit 0"]
     Confirm -- "Cannot prompt" --> ExitErr
@@ -78,6 +82,8 @@ flowchart TD
     Verify --> Cleanup["Remove temp files"]
     Cleanup --> Done["Exit 0"]
 ```
+
+Everything that needs no network comes first: detection, then, unless a manager owns Go, the `GOROOT` guard (§3.5.B) and the choice of the mode, so that a target the installation would refuse fails before go.dev is queried. `check` runs the guard too, on the `GOROOT` given with `--goroot`, and fails as the installation would. A managed Go is reported by `check` and refused by the installation once the action is known.
 
 ---
 
@@ -208,7 +214,7 @@ Rows are evaluated top to bottom. Path rules are tested against both the `PATH` 
 | **macOS** | Binary inside `/opt/homebrew/`, `/usr/local/Cellar/go` or `/usr/local/opt/go`, or the versioned formulae `go@<version>` in the same two directories | `brew` | `brew upgrade go`; none for a versioned formula (`go@<version>`), which that command does not update |
 | **macOS** | Binary inside `/opt/local/` | `macports` | `sudo port upgrade go` |
 | **Windows** | Path contains `\scoop\apps\go` or `\scoop\shims` | `scoop` | `scoop update go` |
-| **Windows** | `%ProgramData%\chocolatey\lib\golang` exists, or binary under `%ProgramData%\chocolatey\` | `chocolatey` | `choco upgrade golang` |
+| **Windows** | `%ProgramData%\chocolatey\lib\golang` exists (for a `--goroot` target, only when it is `%ProgramFiles%\Go`, where the package's `.msi` installs Go), or binary under `%ProgramData%\chocolatey\` | `chocolatey` | `choco upgrade golang` |
 
 If no manager matches:
 
@@ -221,6 +227,7 @@ If no manager matches:
 
 **Notes:**
 - **Package manager guard:** Applies to the active Go and to the target `GOROOT` (including one given with `--goroot`). The user must remove the managed Go before `go-up` will install anything. `check` still reports status.
+- **`--goroot` target:** `detect.Inspect` applies the path rules to the directory, but asks the package databases (`dpkg -S`, `rpm -qf`, `pacman -Qo`, `apk info --who-owns`) about `<GOROOT>/bin/go` alone, and only when a Go is installed there: a directory such as `/opt` or `/usr/local` belongs to the filesystem package whatever it holds.
 - **MSI detection:** Uses `MsiEnumRelatedProductsW` with the official `UpgradeCode`: `{22ea7650-4ac6-4001-bf29-f4b8775db1c0}` (amd64) or `{21ade9a3-3fdd-4ba6-bea6-c85abadc9488}` (arm64), as defined in `golang.org/x/build/internal/installer/windowsmsi` (both GUIDs were checked against that source in Phase 2). The `HKCU\Software\GoProgrammingLanguage` key is per user and is not used. Both codes are queried whatever the architecture of `go-up`, so a Go installed under emulation is still recognized.
 - **`winget`:** `winget install GoLang.Go` runs the official `.msi` and cannot be reliably told apart from a manual MSI install, so it is treated as `installer` (`.msi`).
 
@@ -376,6 +383,7 @@ Runs in the unprivileged process after installation:
 - Version metadata is injected with `ldflags` into `github.com/odinnordico/go-up/internal/cli.version`, `.commit` and `.date` (`-X github.com/odinnordico/go-up/internal/cli.version=v1.0.0`, and likewise). Each value left empty falls back on its own to `runtime/debug.ReadBuildInfo` for `go install` builds: the main module version (`(devel)` if none), `vcs.revision` and `vcs.time`. `go_version`, `os` and `arch` come from `runtime`.
 - `Run` cancels its context on `SIGINT`, `SIGTERM` and, on Unix, `SIGHUP`, and releases the handler after the first signal (§3.4). A signal the process started with ignored (`SIGHUP` under `nohup`, `SIGINT` in a background job) stays ignored. The hidden `__install` step (§3.5.A) is dispatched on the first argument before the command tree is built, so no flag of `go-up` reads its arguments and it appears in no help or completion; it gets the same context.
 - One table maps errors to the codes of [CLI.md](CLI.md#53-error-output---json-on-failure) with `errors.Is`, first match wins: `rollback_failed`; `interrupted` (`context.Canceled`); `elevation_required`; `unsafe_goroot`; `leftover_backup`; `verification_failed` (`install` and `verify`); `checksum_mismatch` (also the privileged step's copy, reported with `install_failed`); `install_failed` (`ErrInstallerBusy` with its own message, `ErrInvalidArchive`, `*InstallerExitError`); `network` (`upstream` and `download`); `version_not_found`; `artifact_not_found` (also `download.ErrInvalidArtifact`: the published metadata of the file is unusable, which `upstream` reports the same way); `invalid_arguments` (`upstream.ErrInvalidVersion`). An error that wraps none of them is `filesystem_error` when it is a local file error (`*fs.PathError`, `*os.LinkError`, `*os.SyscallError`, or `fs.ErrPermission`, the privileged step's `permission_denied`), which the packages report without a sentinel, and `internal_error` otherwise. Errors of the arguments carry their own code (`invalid_arguments`, or `unsupported_mode` for `--mode=installer` on Linux). Messages are localized, with the error's own text appended, less the texts of the sentinels it starts with.
+- `check` detects the active Go, and the one at `--goroot` (`detect.Inspect`), and, unless a manager owns either, runs the `GOROOT` guard on `--goroot` (`unsafe_goroot`) and chooses the mode (`unsupported_mode` for `--mode=archive` or `--goroot` on the official installer's `GOROOT`) before it queries go.dev, so that these fail offline (§2). It then resolves the action (a Go whose version cannot be read is unrecognized) and selects the file unless the action is `none` or a manager owns the target or the active Go, which it reports with the manager's command: a version manager's always, since it names the target, and a package manager's only for `install` and `upgrade`, since it moves to the latest release the manager offers. `--exit-code` turns `install` and `upgrade` into exit status 2. Tests replace go.dev with an `http.RoundTripper` and detection with functions of `cli.system`, so they never reach the network.
 - Help is text: `--help` with `--json` is `invalid_arguments`, and an error writing it is reported like any other output's (`filesystem_error` for `go-up --help >/dev/full`).
 
 ---

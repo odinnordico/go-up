@@ -945,6 +945,177 @@ func TestDetectReportsCancellation(t *testing.T) {
 	if _, err := newFake("linux").detector().Owner(ctx, "/usr/local/go"); !errors.Is(err, context.Canceled) {
 		t.Errorf("Owner error = %v, want %v", err, context.Canceled)
 	}
+	if _, err := newFake("linux").detector().Inspect(ctx, "/opt/go"); !errors.Is(err, context.Canceled) {
+		t.Errorf("Inspect error = %v, want %v", err, context.Canceled)
+	}
+}
+
+func TestInspect(t *testing.T) {
+	t.Parallel()
+
+	const asdfRoot = "/home/u/.asdf/installs/golang/1.27.5/go"
+	msiCode := msiUpgradeCodes[0]
+
+	tests := []struct {
+		name   string
+		sys    *fakeSystem
+		goroot string
+		want   want
+	}{
+		{
+			name: "archive", sys: newFake("linux").version("/opt/go", "go1.27.0\ntime 2026-01-01\n").exists("/opt/go/bin/go"), goroot: "/opt/go",
+			want: want{installed: true, mode: ModeArchive, goBinary: "/opt/go/bin/go", goroot: "/opt/go", version: "go1.27.0", calls: linuxQueries("/opt/go/bin/go")},
+		},
+		{
+			// The package databases are asked about the go binary, the file a package installs.
+			name: "archive whose go binary is a link", sys: newFake("linux").version("/opt/go", "go1.27.0\n").link("/opt/go/bin/go", "/srv/go/bin/go"), goroot: "/opt/go",
+			want: want{installed: true, mode: ModeArchive, goBinary: "/opt/go/bin/go", goroot: "/opt/go", version: "go1.27.0", calls: linuxQueries("/srv/go/bin/go")},
+		},
+		{
+			name: "apt package", sys: newFake("linux").version("/usr/lib/go-1.22", "go1.22.2\n").exists("/usr/lib/go-1.22/bin/go").
+				cmd("dpkg -S /usr/lib/go-1.22/bin/go", "golang-1.22-go: /usr/lib/go-1.22/bin/go\n"), goroot: "/usr/lib/go-1.22",
+			want: want{installed: true, mode: ModeManaged, manager: "apt", cmd: "sudo apt update && sudo apt install --only-upgrade golang-go",
+				goBinary: "/usr/lib/go-1.22/bin/go", goroot: "/usr/lib/go-1.22", version: "go1.22.2", calls: []string{"dpkg -S /usr/lib/go-1.22/bin/go"}},
+		},
+		{
+			// Nothing asks the package databases about a tree without a go binary.
+			name: "archive without a go binary", sys: newFake("linux").version("/opt/go", "go1.27.0\n"), goroot: "/opt/go",
+			want: want{installed: true, mode: ModeArchive, goroot: "/opt/go", version: "go1.27.0"},
+		},
+		{
+			name: "absent or not a Go root", sys: newFake("linux"), goroot: "/opt/go",
+			want: want{mode: ModeNotInstalled, goroot: "/opt/go"},
+		},
+		{
+			// A tree without a VERSION file is not a Go installation, whatever it holds.
+			name: "go binary without a VERSION file", sys: newFake("linux").exists("/opt/go/bin/go"), goroot: "/opt/go",
+			want: want{mode: ModeNotInstalled, goroot: "/opt/go"},
+		},
+		{
+			// dpkg -S /opt names base-files, which owns the directory and not what it holds.
+			name: "system directory that apt owns", sys: newFake("linux").cmd("dpkg -S /opt", "base-files: /opt\n"), goroot: "/opt",
+			want: want{mode: ModeNotInstalled, goroot: "/opt"},
+		},
+		{
+			name: "system directory that rpm owns", sys: newFake("linux").cmd("rpm -qf /usr/local", "filesystem-3.18-8.fc40.x86_64\n"), goroot: "/usr/local",
+			want: want{mode: ModeNotInstalled, goroot: "/usr/local"},
+		},
+		{
+			name: "system directory that pacman owns", sys: newFake("linux").cmd("pacman -Qo /home", "/home/ is owned by filesystem 2024.04.07-1\n"), goroot: "/home",
+			want: want{mode: ModeNotInstalled, goroot: "/home"},
+		},
+		{
+			// /usr/bin/go belongs to a package, but /usr is not a Go installation.
+			name: "system directory holding a packaged go", sys: newFake("linux").exists("/usr/bin/go").cmd("dpkg -S /usr/bin/go", "golang-go: /usr/bin/go\n"), goroot: "/usr",
+			want: want{mode: ModeNotInstalled, goroot: "/usr"},
+		},
+		{
+			name: "relative path", sys: func() *fakeSystem {
+				f := newFake("linux").version("/home/u/go", "go1.27.0\n")
+				f.cwd = "/home/u"
+				return f
+			}(), goroot: "go",
+			want: want{installed: true, mode: ModeArchive, goroot: "/home/u/go", version: "go1.27.0"},
+		},
+		{
+			name: "relative path in a manager's tree", sys: func() *fakeSystem {
+				f := newFake("linux").version(asdfRoot, "go1.27.5\n")
+				f.cwd = "/home/u/.asdf/installs/golang/1.27.5"
+				return f
+			}(), goroot: "go",
+			want: want{installed: true, mode: ModeManaged, manager: "asdf", cmd: "asdf install golang 1.27.5 && asdf set -u golang 1.27.5", goroot: asdfRoot, version: "go1.27.5"},
+		},
+		{
+			name: "relative path to the macOS package", sys: func() *fakeSystem {
+				f := newFake("darwin").version("/usr/local/go", "go1.27.0\n").cmd("pkgutil --pkg-info org.golang.go", "package-id: org.golang.go\n")
+				f.cwd = "/usr/local"
+				return f
+			}(), goroot: "go",
+			want: want{installed: true, mode: ModeInstaller, goroot: "/usr/local/go", version: "go1.27.0", calls: []string{"pkgutil --pkg-info org.golang.go"}},
+		},
+		{
+			name: "managed", sys: newFake("linux").version(asdfRoot, "go1.27.5\n").exists(asdfRoot + "/bin/go"), goroot: asdfRoot,
+			want: want{installed: true, mode: ModeManaged, manager: "asdf", cmd: "asdf install golang 1.27.5 && asdf set -u golang 1.27.5", goBinary: asdfRoot + "/bin/go", goroot: asdfRoot, version: "go1.27.5"},
+		},
+		{
+			// The guard applies to a managed tree whatever it holds.
+			name: "managed and empty", sys: newFake("linux"), goroot: asdfRoot,
+			want: want{mode: ModeManaged, manager: "asdf", cmd: "asdf install golang 1.27.5 && asdf set -u golang 1.27.5", goroot: asdfRoot},
+		},
+		{
+			name: "ownership query failed", goroot: "/opt/go",
+			sys: newFake("linux").cmdErr("rpm -qf /opt/go/bin/go", errors.New("rpm: database locked")).version("/opt/go", "go1.27.0\n").exists("/opt/go/bin/go"),
+			want: want{installed: true, mode: ModeArchive, goBinary: "/opt/go/bin/go", goroot: "/opt/go", version: "go1.27.0", warnings: []WarningCode{WarnOwnershipQueryFailed},
+				calls: linuxQueries("/opt/go/bin/go")},
+		},
+		{
+			name: "macOS package", sys: newFake("darwin").version("/usr/local/go", "go1.27.0\n").cmd("pkgutil --pkg-info org.golang.go", "package-id: org.golang.go\n"), goroot: "/usr/local/go",
+			want: want{installed: true, mode: ModeInstaller, goroot: "/usr/local/go", version: "go1.27.0", calls: []string{"pkgutil --pkg-info org.golang.go"}},
+		},
+		{
+			name: "macOS archive where the package goes", sys: newFake("darwin").version("/usr/local/go", "go1.27.0\n"), goroot: "/usr/local/go",
+			want: want{installed: true, mode: ModeArchive, goroot: "/usr/local/go", version: "go1.27.0", calls: []string{"pkgutil --pkg-info org.golang.go"}},
+		},
+		{
+			name: "absent macOS package location", sys: newFake("darwin"), goroot: "/usr/local/go",
+			want: want{mode: ModeNotInstalled, goroot: "/usr/local/go"},
+		},
+		{
+			name: "Windows MSI", goroot: `C:\Program Files\Go`,
+			sys: func() *fakeSystem {
+				f := newFake("windows").version(`C:\Program Files\Go`, "go1.27.0\n").exists(`C:\Program Files\Go\bin\go.exe`)
+				f.msi[msiCode] = []string{`C:\Program Files\Go\`}
+				return f
+			}(),
+			want: want{installed: true, mode: ModeInstaller, goBinary: `C:\Program Files\Go\bin\go.exe`, goroot: `C:\Program Files\Go`, version: "go1.27.0"},
+		},
+		{
+			name: "Windows archive", goroot: `C:\go`,
+			sys: func() *fakeSystem {
+				f := newFake("windows").version(`C:\go`, "go1.27.0\n")
+				f.msiErr = errors.New("access denied")
+				return f
+			}(),
+			want: want{installed: true, mode: ModeArchive, goroot: `C:\go`, version: "go1.27.0", warnings: []WarningCode{WarnInstallerQueryFailed}},
+		},
+		{
+			// Chocolatey's golang package runs the official .msi, which installs Go in its own
+			// location.
+			name: "Chocolatey's Go", goroot: `C:\Program Files\Go`,
+			sys:  newFake("windows").withEnv(`ProgramData=C:\ProgramData`).exists(`C:\ProgramData\chocolatey\lib\golang`).version(`C:\Program Files\Go`, "go1.27.0\n"),
+			want: want{installed: true, mode: ModeManaged, manager: "chocolatey", cmd: "choco upgrade golang", goroot: `C:\Program Files\Go`, version: "go1.27.0"},
+		},
+		{
+			name: "archive while Chocolatey's package is installed", goroot: `C:\go`,
+			sys:  newFake("windows").withEnv(`ProgramData=C:\ProgramData`).exists(`C:\ProgramData\chocolatey\lib\golang`).version(`C:\go`, "go1.27.0\n"),
+			want: want{installed: true, mode: ModeArchive, goroot: `C:\go`, version: "go1.27.0"},
+		},
+		{
+			name: "Go in Chocolatey's directory", goroot: `C:\ProgramData\chocolatey\lib\golang\tools\go`,
+			sys:  newFake("windows").withEnv(`ProgramData=C:\ProgramData`),
+			want: want{mode: ModeManaged, manager: "chocolatey", cmd: "choco upgrade golang", goroot: `C:\ProgramData\chocolatey\lib\golang\tools\go`},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := tc.sys.detector().Inspect(t.Context(), tc.goroot)
+			if err != nil {
+				t.Fatalf("Inspect failed: %v", err)
+			}
+			checkResult(t, got, tc.sys, tc.want)
+			if got.DefaultGOROOT == "" || got.DefaultMode == "" {
+				t.Errorf("Default = (%q, %q), want the platform's", got.DefaultGOROOT, got.DefaultMode)
+			}
+		})
+	}
+
+	f := newFake("linux")
+	f.absErr = errors.New("getwd: no such file or directory")
+	if _, err := f.detector().Inspect(t.Context(), "go"); err == nil || !strings.Contains(err.Error(), "getwd") {
+		t.Errorf("Inspect error = %v, want the error making the path absolute", err)
+	}
 }
 
 func TestOwner(t *testing.T) {

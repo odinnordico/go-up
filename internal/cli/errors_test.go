@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"strings"
 	"testing"
 
@@ -371,14 +370,16 @@ func TestFailWhenStdoutIsBroken(t *testing.T) {
 		{name: "help command", args: []string{"help", "check"}},
 		{name: "help command without a topic", args: []string{"help"}},
 		{name: "completion", args: []string{"completion", "zsh"}},
-		{name: "stub", args: []string{"--check"}},
+		{name: "check", args: []string{"check"}},
+		{name: "check as JSON", args: []string{"--check", "--json"}, json: true},
+		{name: "stub", args: []string{}},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var stderr strings.Builder
-			a := &app{loc: localizer(i18n.LocaleEN), json: tc.json, sys: system{stdout: brokenWriter{}, stderr: &stderr, goos: "linux", readBuildInfo: noBuildInfo}}
+			a := &app{loc: localizer(i18n.LocaleEN), json: tc.json, sys: invocation{goos: "linux"}.system(t, brokenWriter{}, &stderr)}
 			if code := a.execute(context.Background(), tc.args); code != ExitError {
 				t.Fatalf("exit code = %d, want 1", code)
 			}
@@ -388,8 +389,6 @@ func TestFailWhenStdoutIsBroken(t *testing.T) {
 		})
 	}
 }
-
-func noBuildInfo() (*debug.BuildInfo, bool) { return nil, false }
 
 // brokenWriter fails as a full disk does.
 type brokenWriter struct{}

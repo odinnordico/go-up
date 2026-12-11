@@ -14,8 +14,8 @@ import (
 // the others need only whether they were given. go-up check defines only the flags of a check;
 // the others keep their zero value there.
 type options struct {
-	check, json, version    bool
-	goVersion, mode, goroot string
+	check, json, version, exitCode bool
+	goVersion, mode, goroot        string
 }
 
 // addCheckFlags defines the flags that go-up and go-up check share.
@@ -24,7 +24,7 @@ func (a *app) addCheckFlags(f *pflag.FlagSet, o *options) {
 	f.StringVarP(&o.mode, "mode", "m", "auto", a.text("flag.mode"))
 	f.StringVar(&o.goroot, "goroot", "", a.text("flag.goroot"))
 	f.BoolVar(&o.json, "json", false, a.text("flag.json"))
-	f.Bool("exit-code", false, a.text("flag.exit_code"))
+	f.BoolVar(&o.exitCode, "exit-code", false, a.text("flag.exit_code"))
 }
 
 var (

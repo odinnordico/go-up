@@ -102,7 +102,9 @@ type Result struct {
 
 // SuggestedUpgradeCmd returns the command the owning manager uses to move to
 // target, a version such as "go1.27.5". It returns "" when no manager owns the
-// installation or the manager has no single command (nix).
+// installation or the manager has no single command (nix). Without a target,
+// the "<version>" placeholder is kept: a command without it, such as a package
+// manager's, moves to the latest version the manager offers, not to target.
 func (r Result) SuggestedUpgradeCmd(target string) string {
 	return Manager{Name: r.ManagerName, suggest: r.suggest}.SuggestedUpgradeCmd(target)
 }
@@ -260,6 +262,45 @@ func (d *Detector) Owner(ctx context.Context, path string) (Ownership, error) {
 		return Ownership{}, err
 	}
 	return Ownership{Owned: ok, Manager: m, Warnings: failed}, nil
+}
+
+// Inspect describes the Go installation at goroot, a target GOROOT given by the user, as Detect
+// describes the active one. A relative goroot is made absolute first, and it is the GOROOT of
+// the result even when nothing is installed there. Installed reports whether goroot holds a
+// VERSION file, and GoBinary is its go when there is one. Mode is ModeManaged when goroot lies
+// in a manager's tree, whatever it holds, since nothing may be installed there, or when a
+// package database owns GoBinary (see newGOROOTProbe). It returns an error only when making
+// goroot absolute fails or ctx ends before the probes finish.
+func (d *Detector) Inspect(ctx context.Context, goroot string) (Result, error) {
+	abs, err := d.absPath(goroot)
+	if err != nil {
+		return Result{}, fmt.Errorf("make %q absolute: %w", goroot, err)
+	}
+	res := Result{
+		Mode:          ModeNotInstalled,
+		GOROOT:        abs,
+		DefaultGOROOT: d.defaultGOROOT(),
+		DefaultMode:   d.defaultMode(),
+	}
+	version, installed := d.versionFile(abs)
+	if installed {
+		res.Installed, res.Version = true, version
+		if bin := d.target().Join(abs, "bin", d.target().GoExe()); d.exists(bin) {
+			res.GoBinary = bin
+		}
+	}
+	manager, managed, failed := d.findOwner(ctx, d.newGOROOTProbe(abs, res.GoBinary))
+	res.warnAll(failed...)
+	switch {
+	case managed:
+		res.Mode, res.ManagerName, res.suggest = ModeManaged, manager.Name, manager.suggest
+	case installed:
+		res.Mode = d.installerMode(ctx, abs, &res)
+	}
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	return res, nil
 }
 
 func (d *Detector) defaultGOROOT() string {

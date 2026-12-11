@@ -15,8 +15,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/odinnordico/go-up/internal/detect"
 	"github.com/odinnordico/go-up/internal/i18n"
 	"github.com/odinnordico/go-up/internal/install"
+	"github.com/odinnordico/go-up/internal/upstream"
 )
 
 const (
@@ -25,6 +27,9 @@ const (
 	// ExitError indicates invalid arguments or a runtime, network, verification,
 	// or installation error.
 	ExitError = 1
+	// ExitUpdateAvailable indicates that go-up check --exit-code found an installation or an
+	// upgrade to make.
+	ExitUpdateAvailable = 2
 )
 
 // system is what a run takes from the process; tests replace it.
@@ -32,10 +37,19 @@ type system struct {
 	stdout, stderr io.Writer
 	getenv         func(string) string
 	windowsLangs   func() ([]string, error)
-	// goos is the operating system whose rules the flags are checked against (CLI.md §2).
-	goos          string
+	// goos is the operating system whose rules the flags are checked against (CLI.md §2), and
+	// goos and goarch select the file to install.
+	goos, goarch  string
 	readBuildInfo func() (*debug.BuildInfo, bool)
 	runPrivileged func(ctx context.Context, args []string, stdout, stderr io.Writer) error
+	releases      *upstream.Client
+	// detectGo and inspectGOROOT stand for detect.Detector's Detect and Inspect, and suggestCmd
+	// for detect.Result.SuggestedUpgradeCmd, which uses what detection found.
+	detectGo      func(context.Context) (detect.Result, error)
+	inspectGOROOT func(ctx context.Context, goroot string) (detect.Result, error)
+	suggestCmd    func(r detect.Result, target string) string
+	elevated      func() bool
+	guardGOROOT   func(path, home string) (string, install.GOROOTState, error)
 }
 
 // Run executes the CLI with args and standard I/O streams and returns the process exit code.
@@ -44,14 +58,22 @@ func Run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	defer stop()
 
 	localizeMousetrap(os.Getenv, i18n.WindowsPreferredUILanguages)
+	detector := detect.New()
 	return run(ctx, args, system{
 		stdout:        stdout,
 		stderr:        stderr,
 		getenv:        os.Getenv,
 		windowsLangs:  i18n.WindowsPreferredUILanguages,
 		goos:          runtime.GOOS,
+		goarch:        runtime.GOARCH,
 		readBuildInfo: debug.ReadBuildInfo,
 		runPrivileged: install.RunPrivileged,
+		releases:      &upstream.Client{},
+		detectGo:      detector.Detect,
+		inspectGOROOT: detector.Inspect,
+		suggestCmd:    detect.Result.SuggestedUpgradeCmd,
+		elevated:      install.IsElevated,
+		guardGOROOT:   install.GuardGOROOT,
 	})
 }
 
@@ -146,6 +168,8 @@ type app struct {
 	// helpErr is the error of the help shown for --help, which cobra's help function cannot
 	// return.
 	helpErr error
+	// status is the exit status of a run that succeeds: ExitOK, or ExitUpdateAvailable.
+	status int
 }
 
 // execute runs the command that args name and returns the exit status.
@@ -160,7 +184,7 @@ func (a *app) execute(ctx context.Context, args []string) int {
 	if err != nil {
 		return a.fail(err)
 	}
-	return ExitOK
+	return a.status
 }
 
 // msg returns the localized message key filled with data. A message missing from the
@@ -176,7 +200,7 @@ func (a *app) msg(key string, data any) string {
 // text returns the localized message key, which takes no data.
 func (a *app) text(key string) string { return a.msg(key, nil) }
 
-// stub stands for the check and installation flows until they exist.
+// stub stands for the installation flow until it exists.
 func (a *app) stub(w io.Writer) error {
 	_, err := fmt.Fprintf(w, "%s\n%s\n", a.text("cli.stub.description"),
 		a.msg("cli.stub.not_implemented", map[string]string{"Locale": string(a.loc.Locale())}))

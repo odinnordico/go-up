@@ -115,9 +115,15 @@ stdout contains exactly one JSON document; everything else goes to stderr.
 
 | Field | Values |
 | :--- | :--- |
+| `installed`, `current_version`, `go_binary` | The Go checked: the active one, or the one at `--goroot`. `current_version` is empty when it cannot be read, which counts as unrecognized. |
 | `action` | `none`, `install`, `upgrade`, `downgrade`, `replace` |
 | `update_available` | `true` when `action` is `install` or `upgrade` (`false` for `downgrade` and `replace`) |
-| `detected_mode` | `archive`, `installer`, `managed`, `not_installed` |
+| `detected_mode` | `archive`, `installer`, `managed`, `not_installed`; `managed` when a manager owns the Go checked or, with `--goroot`, the active Go, since `go-up` installs over neither |
+| `package_manager`, `suggested_command` | The manager, empty when none owns Go, and its command to get `target_version`: a version manager's (`mise`, `asdf`, …), which names the version, whatever the action; a package manager's (`brew`, `apt`, `scoop`, …), which moves to the latest release it offers, only for `install` and `upgrade` without `--go-version`. Empty otherwise, and when the manager has no command (Homebrew `go@<version>`, Nix). |
+| `goroot` | Where `go-up` installs: the detected `GOROOT`, the one given with `--goroot`, the installer's own location for the installer over an archive, or the platform default for a fresh install; the managed `GOROOT` for a managed Go. Empty when the installed `GOROOT` cannot be determined. |
+| `artifact` | The file `go-up` would install, selected for this system and mode; `null` when it would install nothing: `action` is `none`, or `detected_mode` is `managed` |
+
+Without `--json`, `check` prints the lines of [Scenario A](#scenario-a-update-available-archive-mode-on-linux) (Scenario B for a fresh install) up to the blank line, then what `go-up` can do: `Go can be updated from go1.27.0 to go1.27.5.`, `Go go1.27.5 can be installed.`, `Go can be downgraded from go1.28rc1 to go1.27.5.`, `The unrecognized Go (…) can be replaced with go1.27.5.`, `Go is up to date.`, `The installed Go (go1.28rc1) is newer than the latest release (go1.27.5); no change is needed.`, or, for an unrecognized Go without `--go-version`, a hint to choose a version with it. For a managed Go, which `go-up` does not install over, the line only says what is available (`Go go1.27.5 is available.`, `Go go1.26.9 was requested; the installed Go is go1.27.5.`), followed by the manager's command, or the advice to use the manager, unless Go is up to date. With `--goroot`, `check` first applies the installation's guard to that directory (`unsafe_goroot`) unless a manager owns it or the active Go. `Requested Go:` replaces `Latest Go:` with `--go-version`. With `--json`, the progress line is not shown. Detection warnings, and a warning when `go-up` runs as root through `sudo` (Linux and macOS), go to stderr in both forms.
 
 ### 5.2 Install Result (`go-up --yes --json`)
 
@@ -214,9 +220,9 @@ Go updated successfully to go1.27.5.
 **Latin American Spanish (`--lang es-419`):**
 ```text
 Consultando las versiones oficiales de Go...
-Go instalado: go1.27.0 (/usr/local/go, modo: archivo)
+Go instalado:   go1.27.0 (/usr/local/go, modo: archivo)
 Última versión: go1.27.5 (linux/amd64)
-Paquete:      go1.27.5.linux-amd64.tar.gz (67.5 MiB)
+Paquete:        go1.27.5.linux-amd64.tar.gz (67.5 MiB)
 
 ¿Desea actualizar Go de go1.27.0 a go1.27.5? [s/N]: s
 Descargando go1.27.5.linux-amd64.tar.gz...

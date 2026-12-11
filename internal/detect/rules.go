@@ -64,13 +64,33 @@ var mgrBrewVersioned = Manager{Name: "brew"}
 type probe struct {
 	segs     [][]string
 	resolved string
+	// query is the file that the package databases are asked about, the
+	// resolved target unless newGOROOTProbe says otherwise. They are not asked
+	// when it is empty.
+	query string
+	// goroot marks a probe of a target GOROOT (newGOROOTProbe).
+	goroot bool
 }
 
 func (d *Detector) newProbe(entry string) probe {
 	resolved := gotool.Resolve(entry, d.evalSymlinks)
-	p := probe{resolved: resolved, segs: [][]string{d.target().Split(entry)}}
+	p := probe{resolved: resolved, query: resolved, segs: [][]string{d.target().Split(entry)}}
 	if resolved != entry {
 		p.segs = append(p.segs, d.target().Split(resolved))
+	}
+	return p
+}
+
+// newGOROOTProbe returns the probe of a target GOROOT, whose go binary is
+// goBinary, or "" when it has none. The path rules apply to the directory, but
+// the package databases are asked about the go binary alone: a directory such
+// as /opt or /usr/local belongs to the package of the filesystem, whatever it
+// holds. Without a go binary, nothing there was installed by a package.
+func (d *Detector) newGOROOTProbe(goroot, goBinary string) probe {
+	p := d.newProbe(goroot)
+	p.query, p.goroot = "", true
+	if goBinary != "" {
+		p.query = gotool.Resolve(goBinary, d.evalSymlinks)
 	}
 	return p
 }
@@ -141,7 +161,10 @@ func (d *Detector) rules() []rule {
 	// queries reports ownership through the system package manager.
 	queries := func(m func() Manager, name string, args ...string) rule {
 		return rule{oses: []string{"linux"}, match: func(ctx context.Context, p probe) (Manager, bool, error) {
-			owned, err := d.owns(ctx, name, append(slices.Clone(args), p.resolved)...)
+			if p.query == "" {
+				return Manager{}, false, nil
+			}
+			owned, err := d.owns(ctx, name, append(slices.Clone(args), p.query)...)
 			if !owned {
 				return Manager{}, false, err
 			}
@@ -225,13 +248,16 @@ func (d *Detector) rpmManager() Manager {
 }
 
 // matchChocolatey matches when Chocolatey's golang package is installed or the
-// binary lives under Chocolatey's directory.
+// binary lives under Chocolatey's directory. The package runs the official .msi,
+// which installs Go in its default location, so for a target GOROOT the
+// package matches only there: any other GOROOT is not Chocolatey's.
 func (d *Detector) matchChocolatey(_ context.Context, p probe) (Manager, bool, error) {
 	programData := d.target().Getenv(d.env, "ProgramData")
 	if programData == "" {
 		return Manager{}, false, nil
 	}
-	if d.exists(d.target().Join(programData, "chocolatey", "lib", "golang")) {
+	if d.exists(d.target().Join(programData, "chocolatey", "lib", "golang")) &&
+		(!p.goroot || d.target().SamePath(p.resolved, d.defaultGOROOT(), d.evalSymlinks)) {
 		return mgrChocolatey, true, nil
 	}
 	root := append(d.target().Split(programData), "chocolatey")
