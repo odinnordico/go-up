@@ -145,3 +145,35 @@ jobs:
           args: release --snapshot --clean --skip=publish
         env:
           GO_UP_MAINTAINER: go-up maintainers <noreply@example.invalid>
+
+  e2e:
+    name: End-to-end (Linux container)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # The two Go releases that the test installs, pinned in e2e/archives_test.go. The test
+      # checks their SHA-256 whether they come from the cache or from go.dev.
+      - name: Cache the Go releases of the test
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/go-up-e2e
+          key: go-up-e2e-${{ hashFiles('e2e/archives_test.go') }}
+
+      - name: Run go vet with the e2e tag
+        run: go vet -tags e2e ./...
+
+      - name: Run the end-to-end test
+        env:
+          GO_UP_E2E_CACHE: ${{ runner.temp }}/go-up-e2e
+        run: go test -tags e2e -count=1 -v -timeout 30m ./e2e

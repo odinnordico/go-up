@@ -173,7 +173,7 @@ Without `--json`, `check` prints the lines of [Scenario A](#scenario-a-update-av
 | `rollback_failed` | The previous Go could not be restored; the backup path is in `message` |
 | `filesystem_error` | A local file operation failed (disk full, permissions), including while downloading or writing the output |
 | `internal_error` | An unexpected error; `message` has its details |
-| `interrupted` | `SIGINT` / `SIGTERM` received, or `SIGHUP` on Unix (the terminal was closed) |
+| `interrupted` | `SIGINT` / `SIGTERM` received, or `SIGHUP` on Unix (the terminal was closed); a signal that arrives once Go is installed and verified, `PATH` included, changes nothing: the run ends with exit status `0` and its status (such as `updated`) |
 
 ### 5.4 `go-up version --json`
 

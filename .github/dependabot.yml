@@ -11,3 +11,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+
+  # The base image of the end-to-end test, pinned by digest.
+  - package-ecosystem: docker
+    directory: /e2e
+    schedule:
+      interval: weekly
