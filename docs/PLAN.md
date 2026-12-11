@@ -120,9 +120,10 @@ Each phase must meet its acceptance criteria before the next one starts.
    - Archives: `.tar.gz` (Linux/macOS), `.zip` (Windows) + SHA-256 `checksums.txt`.
    - Linux packages via `nfpm`: `.deb`, `.rpm`, `.apk` installing `go-up` to `/usr/bin/go-up`.
    - Package manager manifests: Homebrew tap, Scoop bucket manifest, and Winget manifest template.
-3. **Unsigned native installer recipes (`packaging/` & `.github/workflows/release.yml`):**
-   - **macOS `.pkg`:** CI job on `macos-latest` using `pkgbuild` and `productbuild` to produce unsigned `go-up-<version>-darwin-<arch>.pkg`.
-   - **Windows `.msi`:** WiX Toolset (`.wxs`) definition and CI job on `windows-latest` producing unsigned `go-up-<version>-windows-<arch>.msi`.
+3. **Unsigned native installer recipes (`packaging/`, `.github/workflows/installers.yml` & `release.yml`):**
+   - **Built on every push to `main`** (merges included, not pull requests) by `installers.yml`, which publishes nothing, and by `release.yml` for each `v*` tag, which attaches them to the release; `installers.yml` builds the binaries once (a snapshot on `main`) and each installer takes its version from that build.
+   - **macOS `.pkg`:** a job on `macos-latest` using `pkgbuild` and `productbuild` to produce unsigned `go-up-<version>-darwin-<arch>.pkg`, whose license pane has the license and the third-party notices; each package is then installed, run and removed on a Mac of its architecture (`macos-latest`, arm64, and `macos-15-intel`), which must refuse the package of the other.
+   - **Windows `.msi`:** `.wxs` definition built with msitools' `wixl` (LGPL; no WiX EULA) in a pinned Debian container by a CI job on `ubuntu-latest`, producing unsigned `go-up-<version>-windows-<arch>.msi`; jobs on `windows-latest` (amd64) and `windows-11-arm` (arm64) install, upgrade and remove the package of their architecture; x64 Windows must refuse the `arm64` one.
    - Release notes stating that **no `go-up` artifact is code-signed**, so Gatekeeper or SmartScreen may warn, with extension points for Apple Developer ID and Windows Authenticode secrets.
 
 ### Acceptance Criteria

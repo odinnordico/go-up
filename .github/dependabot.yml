@@ -17,3 +17,10 @@ updates:
     directory: /e2e
     schedule:
       interval: weekly
+
+  # The base image of the Windows installer build, pinned by digest. The version of msitools in
+  # it is pinned in the Dockerfile, which Dependabot does not update.
+  - package-ecosystem: docker
+    directory: /packaging/windows
+    schedule:
+      interval: weekly

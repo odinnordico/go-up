@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Windows Installer package of go-up, compiled by wixl (see Dockerfile and build-msi.sh),
+     which takes these variables: Version (ProductVersion, major.minor.build), FullVersion (the
+     release version), ProductCode (a GUID), Binary, License and Notices (the files to install).
+
+     UpgradeCode is the same for amd64 and arm64: there is one go-up per machine, in one folder,
+     and installing the package of the other architecture replaces it. ProductCode differs for
+     every version, architecture and content, as Windows Installer requires to replace a package. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+    <Product Id="$(var.ProductCode)" Name="go-up" Language="1033" Version="$(var.Version)"
+             Manufacturer="go-up project" UpgradeCode="58810DF2-47B6-486B-A534-E5CB9EC767BF">
+        <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
+                 Description="go-up $(var.FullVersion)"
+                 Comments="Checks the official Go releases and installs or updates Go."/>
+
+        <!-- The prerelease part of a version is not in ProductVersion, which Windows Installer
+             limits to numbers; a package of the same ProductVersion replaces the installed one,
+             so that 1.2.3-rc.1 and 1.2.3 do. A newer one installed is never downgraded. -->
+        <MajorUpgrade AllowSameVersionUpgrades="yes"
+                      DowngradeErrorMessage="A newer version of go-up is already installed."/>
+        <MediaTemplate EmbedCab="yes"/>
+
+        <!-- Programs and Features: no Change button, since there is nothing to choose. -->
+        <Property Id="ARPNOMODIFY" Value="1"/>
+        <Property Id="ARPURLINFOABOUT" Value="https://github.com/odinnordico/go-up"/>
+        <Property Id="ARPHELPLINK" Value="https://github.com/odinnordico/go-up/issues"/>
+        <Property Id="ARPCOMMENTS" Value="go-up $(var.FullVersion)"/>
+
+        <Directory Id="TARGETDIR" Name="SourceDir">
+            <Directory Id="ProgramFiles64Folder">
+                <Directory Id="INSTALLDIR" Name="go-up">
+                    <Component Id="GoUp" Guid="EFC5232A-FE13-481A-AF5D-93E171ABEEB3" Win64="yes">
+                        <File Id="GoUpExe" Name="go-up.exe" Source="$(var.Binary)" KeyPath="yes"/>
+                        <!-- The folder is appended to the PATH of the machine, and removed from it
+                             when go-up is: the table row is =-*PATH. wixl 0.105 and 0.106 write
+                             the "-" (remove on uninstall) for Permanent="yes" and not for "no",
+                             the opposite of WiX; wixl-build.sh checks the row, so a wixl that
+                             fixes this fails the build instead of leaving the entry behind. -->
+                        <Environment Id="GoUpPath" Name="PATH" Action="set" Part="last" System="yes"
+                                     Permanent="yes" Value="[INSTALLDIR]"/>
+                    </Component>
+                    <Component Id="Licenses" Guid="52963C07-B68C-4ECA-B021-9F8E89F01890" Win64="yes">
+                        <File Id="License" Name="LICENSE" Source="$(var.License)" KeyPath="yes"/>
+                        <File Id="Notices" Name="THIRD_PARTY_NOTICES.txt" Source="$(var.Notices)"/>
+                    </Component>
+                </Directory>
+            </Directory>
+        </Directory>
+
+        <Feature Id="Complete" Title="go-up" Level="1">
+            <ComponentRef Id="GoUp"/>
+            <ComponentRef Id="Licenses"/>
+        </Feature>
+    </Product>
+</Wix>

@@ -47,10 +47,10 @@ Cada versión publicada en la página de [Releases](https://github.com/odinnordi
 | Plataforma | Archivos | Instalación |
 | :--- | :--- | :--- |
 | **Linux** | `go-up_<versión>_linux_<arq>.tar.gz`, `.deb`, `.rpm`, `.apk` | `sudo dpkg -i go-up_<versión>_linux_amd64.deb`<br>`sudo dnf install ./go-up_<versión>_linux_amd64.rpm`<br>`sudo apk add --allow-untrusted go-up_<versión>_linux_amd64.apk` |
-| **macOS** | `go-up_<versión>_darwin_<arq>.tar.gz`, cask de Homebrew | `brew install --cask odinnordico/tap/go-up` |
-| **Windows** | `go-up_<versión>_windows_<arq>.zip`, manifiesto de Scoop | `scoop bucket add odinnordico https://github.com/odinnordico/scoop-bucket`<br>`scoop install odinnordico/go-up` |
+| **macOS** | `go-up_<versión>_darwin_<arq>.tar.gz`, `go-up-<versión>-darwin-<arq>.pkg`, cask de Homebrew | `brew install --cask odinnordico/tap/go-up`<br>`sudo installer -pkg go-up-<versión>-darwin-arm64.pkg -target /` |
+| **Windows** | `go-up_<versión>_windows_<arq>.zip`, `go-up-<versión>-windows-<arq>.msi`, manifiesto de Scoop | `scoop bucket add odinnordico https://github.com/odinnordico/scoop-bucket`<br>`scoop install odinnordico/go-up`<br>`msiexec /i go-up-<versión>-windows-amd64.msi /qn` (como administrador) |
 
-Los paquetes instalan `go-up` en `/usr/bin/go-up`. El repositorio incluye una [plantilla del manifiesto de Winget](packaging/winget/README.md) (en inglés); las recetas de los instaladores `.pkg` de macOS y `.msi` de Windows sin firma están planificadas.
+Los paquetes de Linux instalan `go-up` en `/usr/bin/go-up`. El `.pkg` de macOS lo instala en `/usr/local/bin/go-up`: `arm64` es para Apple silicon y `amd64` para Mac con procesador Intel, y cada uno rechaza el otro tipo de Mac. No incluye desinstalador; elimínelo con `sudo rm /usr/local/bin/go-up && sudo pkgutil --forget io.github.odinnordico.go-up` ([detalles](packaging/macos/README.md), en inglés). El `.msi` de Windows lo instala para todos los usuarios en `%ProgramFiles%\go-up` y agrega esa carpeta al `PATH` del sistema, por lo que solicita permisos de administrador (Windows muestra un editor desconocido) y una terminal abierta después encuentra `go-up`. Use el paquete de su procesador: `amd64` para Windows x64 y `arm64` para Windows ARM64 (Windows x64 rechaza el de `arm64`). Instalar una versión posterior lo actualiza. Para eliminarlo, use Configuración → Aplicaciones → Aplicaciones instaladas, o `msiexec /x go-up-<versión>-windows-amd64.msi` ([detalles](packaging/windows/README.md), en inglés). Los instaladores se compilan, se instalan y se desinstalan en un Mac y en una máquina Windows de cada arquitectura con cada cambio que llega a `main`, y se adjuntan a cada versión publicada. El repositorio incluye una [plantilla del manifiesto de Winget](packaging/winget/README.md) (en inglés).
 
 Verifique la descarga antes de ejecutarla:
 
@@ -60,8 +60,8 @@ sha256sum -c checksums.txt --ignore-missing    # macOS: shasum -a 256 -c checksu
 
 > **Nota:** Ningún artefacto de `go-up` cuenta con firma de código, y los paquetes de Linux no están firmados:
 >
-> - **macOS:** Gatekeeper puede impedir su ejecución; elimine el atributo de cuarentena con `xattr -d com.apple.quarantine ./go-up`.
-> - **Windows:** SmartScreen puede mostrar una advertencia; elija *Más información* → *Ejecutar de todas formas*.
+> - **macOS:** Gatekeeper puede impedir su ejecución; elimine el atributo de cuarentena con `xattr -d com.apple.quarantine ./go-up`. Para el `.pkg`, en Configuración del Sistema (*System Settings*) → Privacidad y seguridad, elija la opción de abrirlo de todos modos (*Open Anyway*), o instálelo con `sudo installer` como se indica arriba.
+> - **Windows:** SmartScreen puede mostrar una advertencia; elija *Más información* → *Ejecutar de todas formas*. La solicitud de permisos de administrador del `.msi` muestra un editor desconocido.
 > - **Linux:** `rpm -i` requiere `--nosignature` y `apk add` requiere `--allow-untrusted`; `dnf install` y `dpkg -i` aceptan los paquetes tal como están.
 >
 > Para evitar todo esto, compílelo desde el código fuente con `go install`.

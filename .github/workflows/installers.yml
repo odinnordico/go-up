@@ -1,0 +1,438 @@
+name: Installers
+
+# Builds the installers of go-up, the macOS .pkg and the Windows .msi, and installs, upgrades and
+# removes each on a runner of the architecture it is for. It never publishes anything.
+#
+# It runs on every push to main, merges included (not on pull requests), so that a problem with an
+# installer shows long before a release; and the release workflow calls it for every v* tag, then
+# attaches what it built.
+#
+#   build --> pkg-build --> pkg-test (macos-latest: arm64, macos-15-intel: amd64)
+#         \-> msi -------> msi-test (windows-latest: amd64, windows-11-arm: arm64)
+#
+# build compiles the binaries once with GoReleaser; a push to main has no tag, so it is a
+# snapshot (version X.Y.Z-SNAPSHOT-<commit>, or 0.0.0-SNAPSHOT-<commit> without tags). The
+# installers take their version from what GoReleaser reports, and the tests compare it with what
+# go-up version reports; nothing assumes a tag.
+#
+# What the release needs from here: the artifacts installers-* (the packages, and the SHA-256 of
+# the binary in each: installers-macos has the one that pkgutil finds in each package, and each
+# msi-test job the one of the binary that it installed) and the output go-version. The release
+# builds every binary again and stops unless each one is the one in its installer.
+#
+# The artifacts live one day. To repeat a failed release, re-run ALL its jobs, not only the
+# failed ones: a rebuilt package of the same version has another package code, and the
+# records and tests of the first one would no longer be about it.
+#
+# windows-11-arm is a runner of public repositories only.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_call:
+    outputs:
+      go-version:
+        description: The Go release that built the binaries, which the release must use too
+        value: ${{ jobs.build.outputs.go-version }}
+
+permissions: {}
+
+# Not github.workflow, which names the caller when the release workflow calls this one; and
+# never cancelled for a tag: only a newer push to main makes an older run pointless.
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  build:
+    name: Build the binaries
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      go-version: ${{ steps.go.outputs.version }}
+      version: ${{ steps.build.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # The release uses the same Go release, so that it builds the same binaries.
+      - name: Record the Go version
+        id: go
+        run: echo "version=$(go env GOVERSION | sed 's/^go//')" >> "$GITHUB_OUTPUT"
+
+      # The before hook only checks the maintainer of the Linux packages, which are not built here.
+      - name: Build with GoReleaser
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: v2.20.6
+          args: build --clean --skip=before ${{ github.ref_type != 'tag' && '--snapshot' || '' }}
+
+      # The version of the binaries, which the installers carry and go-up version reports (with a v).
+      - name: Record the version
+        id: build
+        run: |
+          version=$(jq -r .version dist/metadata.json)
+          if [ -z "$version" ] || [ "$version" = null ]; then
+            echo "::error::dist/metadata.json has no version."
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$version" != "${GITHUB_REF_NAME#v}" ]; then
+            echo "::error::GoReleaser built version $version for the tag $GITHUB_REF_NAME."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Version: $version"
+
+      - name: Collect the binaries of the installers
+        run: |
+          mkdir -p "$RUNNER_TEMP/binaries"
+          jq -r '.[] | select(.type == "Binary" and (.goos == "darwin" or .goos == "windows")) | "\(.path)\t\(.goos)\t\(.goarch)"' dist/artifacts.json |
+            while IFS=$'\t' read -r file os arch; do
+              ext=
+              if [ "$os" = windows ]; then ext=.exe; fi
+              cp "$file" "$RUNNER_TEMP/binaries/go-up-$os-$arch$ext"
+            done
+          ls -l "$RUNNER_TEMP/binaries"
+
+      - name: Upload the binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: binaries
+          path: ${{ runner.temp }}/binaries
+          if-no-files-found: error
+          retention-days: 1
+
+  pkg-build:
+    name: macOS packages
+    needs: build
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: binaries
+          path: ${{ runner.temp }}/binaries
+
+      - name: Build the packages
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          export SOURCE_DATE_EPOCH
+          mkdir -p "$RUNNER_TEMP/installers"
+          for arch in amd64 arm64; do
+            packaging/macos/build-pkg.sh "$VERSION" "$arch" "$RUNNER_TEMP/binaries/go-up-darwin-$arch" "$RUNNER_TEMP/installers"
+          done
+          ls -l "$RUNNER_TEMP/installers"
+
+      # What the release compares its own binary with: the one inside each package. Each hash is
+      # taken on a line of its own, so that a failing command stops the job, and is checked.
+      - name: Record the binaries in the packages
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          for arch in amd64 arm64; do
+            expanded="$RUNNER_TEMP/expanded-$arch"
+            pkgutil --expand-full "$RUNNER_TEMP/installers/go-up-$VERSION-darwin-$arch.pkg" "$expanded"
+            sum=$(shasum -a 256 "$expanded/go-up.pkg/Payload/go-up")
+            hash=${sum%% *}
+            line="$hash darwin/$arch"
+            if ! grep -Eq "^[0-9a-f]{64} darwin/$arch\$" <<< "$line"; then
+              echo "::error::Not a record of the binary in the $arch package: [$line]"
+              exit 1
+            fi
+            echo "$line" >> "$RUNNER_TEMP/installers/packaged-darwin.sha256"
+          done
+          cat "$RUNNER_TEMP/installers/packaged-darwin.sha256"
+
+      - name: Upload the packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-macos
+          path: ${{ runner.temp }}/installers
+          if-no-files-found: error
+          retention-days: 1
+
+  # Each kind of Mac installs the package for it, runs go-up, and refuses the other one.
+  pkg-test:
+    name: macOS package test (${{ matrix.arch }})
+    needs: [build, pkg-build]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            arch: arm64
+            machine: arm64
+            other: amd64
+          - os: macos-15-intel
+            arch: amd64
+            machine: x86_64
+            other: arm64
+    steps:
+      - name: Download the packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installers-macos
+          path: ${{ runner.temp }}/installers
+
+      - name: Install, run and remove the package of this Mac
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+          MACHINE: ${{ matrix.machine }}
+        run: |
+          # The runner must be the kind of Mac that the matrix says, or the test is about another.
+          if [ "$(uname -m)" != "$MACHINE" ]; then
+            echo "::error::This Mac is $(uname -m), not $MACHINE."
+            exit 1
+          fi
+          pkg="$RUNNER_TEMP/installers/go-up-$VERSION-darwin-$ARCH.pkg"
+          # The package must leave the owner and mode of /usr/local/bin alone: Homebrew on Intel
+          # Macs gives the folder to the user, as done here.
+          sudo mkdir -p /usr/local/bin
+          sudo chown "$(id -un)" /usr/local/bin
+          before=$(stat -f '%Su:%Sg %Lp' /usr/local/bin)
+          sudo installer -pkg "$pkg" -target /
+          after=$(stat -f '%Su:%Sg %Lp' /usr/local/bin)
+          if [ "$before" != "$after" ]; then
+            echo "::error::Installing the package changed /usr/local/bin from $before to $after."
+            exit 1
+          fi
+          pkgutil --pkg-info io.github.odinnordico.go-up
+          /usr/local/bin/go-up version --json | tee "$RUNNER_TEMP/version.json"
+          reported=$(jq -r .version "$RUNNER_TEMP/version.json")
+          if [ "$reported" != "v$VERSION" ]; then
+            echo "::error::go-up version reports $reported, not v$VERSION."
+            exit 1
+          fi
+          built=$(jq -r .arch "$RUNNER_TEMP/version.json")
+          if [ "$built" != "$ARCH" ]; then
+            echo "::error::The installed go-up was built for $built, not $ARCH."
+            exit 1
+          fi
+          # The installed binary is the one in the package that pkg-build recorded.
+          sum=$(shasum -a 256 /usr/local/bin/go-up)
+          installed=${sum%% *}
+          recorded=$(grep " darwin/$ARCH\$" "$RUNNER_TEMP/installers/packaged-darwin.sha256" | cut -d ' ' -f 1)
+          if [ "$installed" != "$recorded" ]; then
+            echo "::error::The installed binary has SHA-256 $installed; its package holds $recorded."
+            exit 1
+          fi
+          sudo rm /usr/local/bin/go-up
+          sudo pkgutil --forget io.github.odinnordico.go-up
+
+      # distribution.xml: an Intel Mac must refuse the arm64 package, and Apple silicon the amd64
+      # one. If Installer's command line did not run the installation check, it would install
+      # them, and that is a problem of the package, not of the runner.
+      - name: Refuse the package of the other kind of Mac
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          OTHER: ${{ matrix.other }}
+        run: |
+          if sudo installer -pkg "$RUNNER_TEMP/installers/go-up-$VERSION-darwin-$OTHER.pkg" -target /; then
+            sudo rm -f /usr/local/bin/go-up
+            sudo pkgutil --forget io.github.odinnordico.go-up
+            echo "::error::installer accepted go-up-$VERSION-darwin-$OTHER.pkg on this $(uname -m) Mac."
+            exit 1
+          fi
+
+  msi:
+    name: Windows packages
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      upgrade-version: ${{ steps.upgrade.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: binaries
+          path: ${{ runner.temp }}/binaries
+
+      # build-msi.sh refuses a version that Windows Installer cannot number, which stops the run.
+      - name: Build the packages
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/installers"
+          for arch in amd64 arm64; do
+            packaging/windows/build-msi.sh "$VERSION" "$arch" "$RUNNER_TEMP/binaries/go-up-windows-$arch.exe" "$RUNNER_TEMP/installers"
+          done
+          ls -l "$RUNNER_TEMP/installers"
+
+      # The packages that msi-test upgrades the first ones to: the same binaries, the next patch
+      # version.
+      - name: Build the packages of a later version
+        id: upgrade
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          IFS=. read -r major minor patch <<< "${VERSION%%-*}"
+          next="$major.$minor.$((patch + 1))"
+          echo "version=$next" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/upgrade"
+          for arch in amd64 arm64; do
+            packaging/windows/build-msi.sh "$next" "$arch" "$RUNNER_TEMP/binaries/go-up-windows-$arch.exe" "$RUNNER_TEMP/upgrade"
+          done
+          ls -l "$RUNNER_TEMP/upgrade"
+
+      - name: Show the packages
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          for arch in amd64 arm64; do
+            docker run --rm --network none --user "$(id -u):$(id -g)" --env HOME=/tmp \
+              --volume "$RUNNER_TEMP/installers:/in:ro" go-up-msitools:build \
+              sh -c "msiinfo suminfo /in/go-up-$VERSION-windows-$arch.msi; msiinfo export /in/go-up-$VERSION-windows-$arch.msi Upgrade; msiinfo export /in/go-up-$VERSION-windows-$arch.msi Environment"
+          done
+
+      - name: Upload the packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-msi
+          path: ${{ runner.temp }}/installers
+          if-no-files-found: error
+          retention-days: 1
+
+      # Not an installers-* artifact: the release must not publish them.
+      - name: Upload the packages of a later version
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: upgrade-test-msi
+          path: ${{ runner.temp }}/upgrade
+          if-no-files-found: error
+          retention-days: 1
+
+  # Each runner installs the package of its own architecture, so each records the SHA-256 of the
+  # binary that it really installed. Windows on ARM would run an x64 package too, so the arm64 one
+  # is refused only by x64 Windows (test-msi.ps1).
+  msi-test:
+    name: Windows package test (${{ matrix.arch }})
+    needs: [build, msi]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: pwsh
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            arch: amd64
+            foreign: arm64
+          - os: windows-11-arm
+            arch: arm64
+            foreign: ''
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installers-msi
+          path: ${{ runner.temp }}\installers
+
+      - name: Download the packages of a later version
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: upgrade-test-msi
+          path: ${{ runner.temp }}\upgrade
+
+      - name: Install, upgrade and remove go-up
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          UPGRADE_VERSION: ${{ needs.msi.outputs.upgrade-version }}
+          ARCH: ${{ matrix.arch }}
+          FOREIGN: ${{ matrix.foreign }}
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\record" | Out-Null
+          $params = @{
+            Tag            = "v$env:VERSION"
+            Msi            = "$env:RUNNER_TEMP\installers\go-up-$env:VERSION-windows-$env:ARCH.msi"
+            UpgradeMsi     = "$env:RUNNER_TEMP\upgrade\go-up-$env:UPGRADE_VERSION-windows-$env:ARCH.msi"
+            UpgradeVersion = $env:UPGRADE_VERSION
+            Record         = "$env:RUNNER_TEMP\record\packaged-windows-$env:ARCH.sha256"
+            LogDir         = "$env:RUNNER_TEMP\msi-logs"
+          }
+          if ($env:FOREIGN) {
+            $params.ForeignMsi = "$env:RUNNER_TEMP\installers\go-up-$env:VERSION-windows-$env:FOREIGN.msi"
+          }
+          ./packaging/windows/test-msi.ps1 @params
+
+      # The release compares the binary that it builds with this one; a record that is not one
+      # stops it here, on any push, and not at a release.
+      - name: Check the record of the installed binary
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          $record = Get-Content -LiteralPath "$env:RUNNER_TEMP\record\packaged-windows-$env:ARCH.sha256"
+          if (@($record).Count -ne 1 -or $record -cnotmatch "^[0-9a-f]{64} windows/$env:ARCH$") {
+            throw "Not a record of the installed binary: [$record]"
+          }
+          $record
+
+      - name: Upload the msiexec logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: msi-test-logs-${{ matrix.arch }}
+          path: ${{ runner.temp }}\msi-logs
+          if-no-files-found: ignore
+          retention-days: 1
+
+      - name: Upload the record of the installed binary
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-msi-test-${{ matrix.arch }}
+          path: ${{ runner.temp }}\record
+          if-no-files-found: error
+          retention-days: 1

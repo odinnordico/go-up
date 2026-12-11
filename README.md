@@ -47,10 +47,10 @@ Each release on the [Releases](https://github.com/odinnordico/go-up/releases) pa
 | Platform | Files | Install |
 | :--- | :--- | :--- |
 | **Linux** | `go-up_<version>_linux_<arch>.tar.gz`, `.deb`, `.rpm`, `.apk` | `sudo dpkg -i go-up_<version>_linux_amd64.deb`<br>`sudo dnf install ./go-up_<version>_linux_amd64.rpm`<br>`sudo apk add --allow-untrusted go-up_<version>_linux_amd64.apk` |
-| **macOS** | `go-up_<version>_darwin_<arch>.tar.gz`, Homebrew cask | `brew install --cask odinnordico/tap/go-up` |
-| **Windows** | `go-up_<version>_windows_<arch>.zip`, Scoop manifest | `scoop bucket add odinnordico https://github.com/odinnordico/scoop-bucket`<br>`scoop install odinnordico/go-up` |
+| **macOS** | `go-up_<version>_darwin_<arch>.tar.gz`, `go-up-<version>-darwin-<arch>.pkg`, Homebrew cask | `brew install --cask odinnordico/tap/go-up`<br>`sudo installer -pkg go-up-<version>-darwin-arm64.pkg -target /` |
+| **Windows** | `go-up_<version>_windows_<arch>.zip`, `go-up-<version>-windows-<arch>.msi`, Scoop manifest | `scoop bucket add odinnordico https://github.com/odinnordico/scoop-bucket`<br>`scoop install odinnordico/go-up`<br>`msiexec /i go-up-<version>-windows-amd64.msi /qn` (as an administrator) |
 
-The packages install `go-up` to `/usr/bin/go-up`. A [Winget manifest template](packaging/winget/README.md) is kept in the repository; the unsigned macOS `.pkg` and Windows `.msi` installer recipes are planned.
+The Linux packages install `go-up` to `/usr/bin/go-up`. The macOS `.pkg` installs it to `/usr/local/bin/go-up`: `arm64` is for Apple silicon and `amd64` for Intel Macs, and each refuses the other kind of Mac. It has no uninstaller; remove it with `sudo rm /usr/local/bin/go-up && sudo pkgutil --forget io.github.odinnordico.go-up` ([details](packaging/macos/README.md)). The Windows `.msi` installs it for all users in `%ProgramFiles%\go-up` and adds that folder to the system `PATH`, so it asks for administrator rights (Windows shows an unknown publisher) and a terminal opened afterwards finds `go-up`. Use the package of your processor: `amd64` for x64 and `arm64` for ARM64 Windows (x64 Windows refuses the `arm64` one). Installing a later version upgrades it. Remove it in Settings → Apps → Installed apps, or with `msiexec /x go-up-<version>-windows-amd64.msi` ([details](packaging/windows/README.md)). The installers are built, installed and removed on a Mac and a Windows machine of each architecture for every change that reaches `main`, and attached to each release. A [Winget manifest template](packaging/winget/README.md) is kept in the repository.
 
 Check a download before you run it:
 
@@ -60,8 +60,8 @@ sha256sum -c checksums.txt --ignore-missing    # macOS: shasum -a 256 -c checksu
 
 > **Note:** No `go-up` artifact is code-signed, and the Linux packages are not signed:
 >
-> - **macOS:** Gatekeeper may refuse to run it; remove the quarantine attribute with `xattr -d com.apple.quarantine ./go-up`.
-> - **Windows:** SmartScreen may warn; choose *More info* → *Run anyway*.
+> - **macOS:** Gatekeeper may refuse to run it; remove the quarantine attribute with `xattr -d com.apple.quarantine ./go-up`. For the `.pkg`, choose *Open Anyway* in System Settings → Privacy & Security, or install it with `sudo installer` as above.
+> - **Windows:** SmartScreen may warn; choose *More info* → *Run anyway*. The prompt of the `.msi` for administrator rights shows an unknown publisher.
 > - **Linux:** `rpm -i` needs `--nosignature`, and `apk add` needs `--allow-untrusted`; `dnf install` and `dpkg -i` accept the packages as they are.
 >
 > To avoid all of this, build it from source with `go install`.

@@ -129,6 +129,10 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      # The release hook that compares the binaries with the installers' fails closed.
+      - name: Test the packaging scripts
+        run: sh packaging/check-packaged_test.sh
+
       - name: Check the GoReleaser configuration
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:

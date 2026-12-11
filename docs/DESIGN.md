@@ -39,12 +39,16 @@
 ├── .goreleaser.yaml            # Release builds, archives, checksums, nfpm packages, Homebrew cask, Scoop
 ├── .github/workflows/
 │   ├── ci.yml                  # Format, modules, vet, lint, tests, cross-compilation, GoReleaser snapshot, end-to-end test
-│   └── release.yml             # GoReleaser on v* tags
+│   ├── installers.yml          # On every push to main and for each release: binaries, macOS .pkg and Windows .msi, each installed and removed on a runner of its architecture; publishes nothing
+│   └── release.yml             # On v* tags, after ci and installers: GoReleaser, which publishes the archives, packages and installers
 ├── docs/
 │   ├── PLAN.md
 │   ├── DESIGN.md
 │   └── CLI.md
-├── packaging/                  # Winget manifest template; macOS pkg and WiX msi recipes (planned, Phase 6c)
+├── packaging/                  # check-packaged.sh and the recipes of the unsigned installers
+│   ├── macos/                  # build-pkg.sh and distribution.xml: the .pkg
+│   ├── windows/                # build-msi.sh, go-up.wxs, a Dockerfile (wixl) and test-msi.ps1: the .msi
+│   └── winget/                 # Winget manifest template
 ├── e2e/                        # Containerized end-to-end test (build tag e2e)
 │   └── mockgodev/              # Stand-in for go.dev and dl.google.com
 └── internal/

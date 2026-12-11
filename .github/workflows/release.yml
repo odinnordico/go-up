@@ -1,7 +1,21 @@
 name: Release
 
 # Publishes a GitHub release with GoReleaser (.goreleaser.yaml) for each pushed v* tag, once the
-# whole CI workflow has passed for it.
+# whole CI workflow has passed for it and the installers have been built and tested. It is the only
+# workflow that publishes, and it runs on nothing but v* tags.
+#
+#   ci -> installers -> goreleaser
+#
+# installers (installers.yml, which also runs on every push to main, and then publishes nothing)
+# builds the binaries once, turns them into the macOS .pkg and Windows .msi installers, and
+# installs each on a runner of its kind. goreleaser builds every binary again, stops unless the ones
+# in the installers are the same byte for byte (the SHA-256 that installers records;
+# packaging/check-packaged.sh), and publishes the archives, the Linux packages and the
+# installers, all in one checksums.txt.
+#
+# To repeat a failed release, re-run ALL its jobs, not only the failed ones: the artifacts of the
+# installers live one day, and a rebuilt Windows package of the same version has another package
+# code, so that the records and the tests of the first one would no longer be about it.
 #
 # Repository settings it reads:
 #   vars.GO_UP_MAINTAINER          Maintainer of the .deb, .rpm and .apk packages, "Name <e-mail>".
@@ -26,9 +40,17 @@ jobs:
     permissions:
       contents: read
 
+  # Nothing in it publishes: it only builds, tests and uploads artifacts of a day.
+  installers:
+    name: Installers
+    needs: ci
+    uses: ./.github/workflows/installers.yml
+    permissions:
+      contents: read
+
   goreleaser:
     name: GoReleaser
-    needs: ci
+    needs: [ci, installers]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -46,7 +68,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version: ${{ needs.installers.outputs.go-version }}
           # No cache: a release is built only from what the tag names.
           cache: false
 
@@ -56,6 +78,28 @@ jobs:
         run: |
           if [ -z "$GO_UP_MAINTAINER" ]; then
             echo "::error::Set the repository variable GO_UP_MAINTAINER (\"Name <e-mail>\") before releasing."
+            exit 1
+          fi
+
+      - name: Download the installers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: installers-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/installers
+
+      # Every binary that an installer contains must be listed, once, or it would not be checked.
+      - name: Check the list of packaged binaries
+        run: |
+          cat "$RUNNER_TEMP"/installers/packaged-*.sha256 | tr -d '\r' > "$RUNNER_TEMP/packaged.sha256"
+          if grep -Evq '^[0-9a-f]{64} (darwin|windows)/(amd64|arm64)$' "$RUNNER_TEMP/packaged.sha256"; then
+            echo "::error::A line of the records of the packaged binaries is not '<SHA-256> <os>/<arch>':"
+            cat "$RUNNER_TEMP/packaged.sha256"
+            exit 1
+          fi
+          listed=$(cut -d ' ' -f 2 "$RUNNER_TEMP/packaged.sha256" | sort | tr '\n' ' ')
+          if [ "$listed" != "darwin/amd64 darwin/arm64 windows/amd64 windows/arm64 " ]; then
+            echo "::error::The installers list the binaries [$listed], not darwin/amd64, darwin/arm64, windows/amd64 and windows/arm64 once each."
             exit 1
           fi
 
@@ -69,3 +113,5 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PACKAGES_GITHUB_TOKEN: ${{ secrets.PACKAGES_GITHUB_TOKEN }}
           GO_UP_MAINTAINER: ${{ vars.GO_UP_MAINTAINER }}
+          GO_UP_INSTALLERS: ${{ runner.temp }}/installers
+          GO_UP_PACKAGED: ${{ runner.temp }}/packaged.sha256

@@ -10,6 +10,12 @@
 #   PACKAGES_GITHUB_TOKEN  Token allowed to push to odinnordico/homebrew-tap and
 #                          odinnordico/scoop-bucket. Without it, the Homebrew cask and the
 #                          Scoop manifest are generated in dist/ but not published.
+#   GO_UP_INSTALLERS       Set by the release workflow only: the folder of the installers (.pkg
+#                          and .msi) that earlier jobs built, which the release attaches and lists
+#                          in checksums.txt.
+#   GO_UP_PACKAGED         Set by the release workflow only: the SHA-256 of the binaries in
+#                          those installers, which the binaries built here must match
+#                          (packaging/check-packaged.sh).
 version: 2
 
 project_name: go-up
@@ -36,6 +42,9 @@ builds:
       - -X github.com/odinnordico/go-up/internal/cli.date={{ .CommitDate }}
     # The commit time rather than the build time, so that a rebuild of a tag gives the same files.
     mod_timestamp: "{{ .CommitTimestamp }}"
+    hooks:
+      post:
+        - cmd: sh packaging/check-packaged.sh "{{ .Path }}" "{{ .Os }}/{{ .Arch }}"
 
 archives:
   - id: go-up
@@ -80,6 +89,9 @@ archives:
 checksum:
   name_template: checksums.txt
   algorithm: sha256
+  extra_files:
+    - glob: '{{ if isEnvSet "GO_UP_INSTALLERS" }}{{ .Env.GO_UP_INSTALLERS }}/*.pkg{{ end }}'
+    - glob: '{{ if isEnvSet "GO_UP_INSTALLERS" }}{{ .Env.GO_UP_INSTALLERS }}/*.msi{{ end }}'
 
 nfpms:
   - id: go-up
@@ -207,6 +219,9 @@ changelog:
 
 release:
   prerelease: auto
+  extra_files:
+    - glob: '{{ if isEnvSet "GO_UP_INSTALLERS" }}{{ .Env.GO_UP_INSTALLERS }}/*.pkg{{ end }}'
+    - glob: '{{ if isEnvSet "GO_UP_INSTALLERS" }}{{ .Env.GO_UP_INSTALLERS }}/*.msi{{ end }}'
   # A re-run of a release that failed half-way replaces the files it uploaded; the builds are
   # reproducible, so the new files are the same.
   replace_existing_artifacts: true
@@ -217,8 +232,12 @@ release:
     run a downloaded binary or installer. Check the file against `checksums.txt` first
     (`sha256sum -c checksums.txt --ignore-missing`), then:
 
-    - **macOS:** remove the quarantine attribute, `xattr -d com.apple.quarantine ./go-up`.
-    - **Windows:** in SmartScreen, choose *More info* → *Run anyway*.
+    - **macOS:** remove the quarantine attribute, `xattr -d com.apple.quarantine ./go-up`. For a
+      `.pkg`, choose *Open Anyway* in System Settings → Privacy & Security, or install it with
+      `sudo installer -pkg go-up-{{ .Version }}-darwin-arm64.pkg -target /` (`amd64` on Intel Macs).
+    - **Windows:** in SmartScreen, choose *More info* → *Run anyway*. The `.msi` installs go-up
+      for all users and adds it to the `PATH`, so it needs an administrator. Silently:
+      `msiexec /i go-up-{{ .Version }}-windows-amd64.msi /qn` (`arm64` on ARM64).
     - **Linux packages:** the `.deb`, `.rpm` and `.apk` are not signed either. `dpkg -i` and
       `dnf install ./go-up_*.rpm` accept them; `rpm -i` needs `--nosignature` and `apk add` needs
       `--allow-untrusted`.

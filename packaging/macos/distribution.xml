@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Distribution of the go-up installer package. build-pkg.sh fills in the version and the
+     architecture of each package where the text between at signs below says so; keep them out
+     of comments, which a version with two hyphens in a row would break. -->
+<installer-gui-script minSpecVersion="2">
+    <title>go-up</title>
+    <license file="LICENSE.txt"/>
+    <!-- The package has no scripts, so Installer runs natively on both kinds of Mac, without
+         Rosetta; installationCheck refuses the package made for the other kind. -->
+    <options customize="never" require-scripts="false" hostArchitectures="x86_64,arm64"/>
+    <domains enable_localSystem="true" enable_anywhere="false" enable_currentUserHome="false"/>
+    <volume-check>
+        <allowed-os-versions>
+            <!-- Binaries built by Go 1.27 require macOS 13 Ventura. -->
+            <os-version min="13.0"/>
+        </allowed-os-versions>
+    </volume-check>
+    <installation-check script="installationCheck()"/>
+    <script><![CDATA[
+// Each package installs only on its own kind of Mac. The arm64 go-up does not run on an Intel
+// Mac at all, and the amd64 one would run on Apple silicon only under Rosetta 2, which is
+// optional there, so Apple silicon gets the native package.
+function installationCheck() {
+    // 1 on Apple silicon, also under Rosetta; absent on an Intel Mac, where reading it fails or
+    // gives nothing, which counts as Intel.
+    var appleSilicon = false;
+    try {
+        appleSilicon = system.sysctl('hw.optional.arm64') == 1;
+    } catch (e) {
+        appleSilicon = false;
+    }
+    if (appleSilicon == ('@ARCH@' == 'arm64')) {
+        return true;
+    }
+    my.result.type = 'Fatal';
+    my.result.title = 'This package is for another kind of Mac';
+    my.result.message = appleSilicon ?
+        'This Mac has Apple silicon. Install go-up-@VERSION@-darwin-arm64.pkg instead: the amd64 go-up would run under Rosetta 2, which is optional on Apple silicon.' :
+        'This Mac has an Intel processor. Install go-up-@VERSION@-darwin-amd64.pkg instead.';
+    return false;
+}
+    ]]></script>
+    <choices-outline>
+        <line choice="go-up"/>
+    </choices-outline>
+    <choice id="go-up" title="go-up" visible="false">
+        <pkg-ref id="io.github.odinnordico.go-up"/>
+    </choice>
+    <pkg-ref id="io.github.odinnordico.go-up" version="@VERSION@" onConclusion="none">go-up.pkg</pkg-ref>
+</installer-gui-script>
