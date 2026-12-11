@@ -67,6 +67,8 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          # The latest patch of the Go release in go.mod, not the one cached on the runner.
+          check-latest: true
           cache: false
 
       # The release uses the same Go release, so that it builds the same binaries.

@@ -212,6 +212,17 @@ scoops:
 
 changelog:
   sort: asc
+  # The commit hashes are SHA-256, 64 characters long.
+  abbrev: 7
+  groups:
+    - title: Features
+      regexp: '^feat(\([^)]*\))?!?:'
+      order: 0
+    - title: Fixes
+      regexp: '^fix(\([^)]*\))?!?:'
+      order: 1
+    - title: Other
+      order: 2
   filters:
     exclude:
       - '^docs(\(.+\))?!?:'
