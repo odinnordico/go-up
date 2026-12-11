@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -156,7 +157,8 @@ func TestVerifyRunsARealGo(t *testing.T) {
 	t.Setenv("GOROOT", "/bogus/goroot")
 	t.Setenv("GOTOOLCHAIN", "go1.99.9")
 
-	const grandchild = "sleep 30 &\nsleep 30"
+	// The descendant records its process ID, so that the test can end it: it outlives the stub.
+	const grandchild = "sleep 30 &\necho $! > \"$0.pid\"\nexec sleep 30"
 	tests := []struct {
 		name        string
 		script      string
@@ -220,6 +222,7 @@ func TestVerifyRunsARealGo(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			goroot := writeStub(t, tc.script)
+			t.Cleanup(func() { killRecorded(filepath.Join(goroot, "bin", "go.pid")) })
 			v := New()
 			v.lookPath = func(string) (string, error) { return "", exec.ErrNotFound }
 			if tc.timeout > 0 {
@@ -475,4 +478,17 @@ func symlink(t *testing.T, target, name string) string {
 		t.Skipf("cannot create symbolic links here: %v", err)
 	}
 	return name
+}
+
+// killRecorded ends the process whose ID a stub wrote to file, if it did.
+func killRecorded(file string) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return
+	}
+	if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
+		if p, err := os.FindProcess(pid); err == nil {
+			_ = p.Kill()
+		}
+	}
 }
