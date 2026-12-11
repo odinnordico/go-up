@@ -30,15 +30,21 @@
 ```text
 .
 ├── main.go                     # Entrypoint (executes internal/cli and maps exit codes)
+├── notices_test.go             # Keeps THIRD_PARTY_NOTICES.txt in step with the linked modules
 ├── go.mod                      # module github.com/odinnordico/go-up, go 1.27
 ├── LICENSE                     # Apache-2.0
+├── THIRD_PARTY_NOTICES.txt     # Licenses of the modules in the binaries, shipped with every release
 ├── README.md
 ├── README.es.md
+├── .goreleaser.yaml            # Release builds, archives, checksums, nfpm packages, Homebrew cask, Scoop
+├── .github/workflows/
+│   ├── ci.yml                  # Format, modules, vet, lint, tests, cross-compilation
+│   └── release.yml             # GoReleaser on v* tags
 ├── docs/
 │   ├── PLAN.md
 │   ├── DESIGN.md
 │   └── CLI.md
-├── packaging/                  # Packaging templates (nfpm, macOS pkg, WiX msi)
+├── packaging/                  # Winget manifest template; macOS pkg and WiX msi recipes (planned, Phase 6c)
 └── internal/
     ├── cli/                    # Cobra commands, flags, prompt UI, JSON output
     ├── i18n/                   # Embedded JSON locales (en, es-419) & lookup helpers
@@ -380,7 +386,7 @@ Runs in the unprivileged process after installation:
 
 - Structured `--json` output uses `encoding/json/v2.MarshalWrite` with `jsontext.WithIndent("  ")`. Schemas, `status` values, and error codes are defined in [CLI.md](CLI.md).
 - With `--json`, stdout holds exactly one JSON document; progress, warnings, and child process output go to stderr. Without it, warnings and errors go to stderr.
-- Version metadata is injected with `ldflags` into `github.com/odinnordico/go-up/internal/cli.version`, `.commit` and `.date` (`-X github.com/odinnordico/go-up/internal/cli.version=v1.0.0`, and likewise). Each value left empty falls back on its own to `runtime/debug.ReadBuildInfo` for `go install` builds: the main module version (`(devel)` if none), `vcs.revision` and `vcs.time`. `go_version`, `os` and `arch` come from `runtime`.
+- Version metadata is injected with `ldflags` into `github.com/odinnordico/go-up/internal/cli.version`, `.commit` and `.date` (`-X github.com/odinnordico/go-up/internal/cli.version=v1.0.0`, and likewise). Each value left empty falls back on its own to `runtime/debug.ReadBuildInfo`: the main module version (`(devel)` if none), `vcs.revision` and `vcs.time`. The toolchain records the last two only when it builds inside a version-control checkout, so `go install github.com/odinnordico/go-up@<version>`, which builds from a module zip, reports the version alone. `go_version`, `os` and `arch` come from `runtime`.
 - `Run` cancels its context on `SIGINT`, `SIGTERM` and, on Unix, `SIGHUP`, and releases the handler after the first signal (§3.4). A signal the process started with ignored (`SIGHUP` under `nohup`, `SIGINT` in a background job) stays ignored. The hidden `__install` step (§3.5.A) is dispatched on the first argument before the command tree is built, so no flag of `go-up` reads its arguments and it appears in no help or completion; it gets the same context.
 - One table maps errors to the codes of [CLI.md](CLI.md#53-error-output---json-on-failure) with `errors.Is`, first match wins: `rollback_failed`; `interrupted` (`context.Canceled`); `elevation_required`; `unsafe_goroot`; `leftover_backup`; `verification_failed` (`install` and `verify`); `checksum_mismatch` (also the privileged step's copy, reported with `install_failed`); `install_failed` (`ErrInstallerBusy` with its own message, `ErrInvalidArchive`, `*InstallerExitError`); `network` (`upstream` and `download`); `version_not_found`; `artifact_not_found` (also `download.ErrInvalidArtifact`: the published metadata of the file is unusable, which `upstream` reports the same way); `invalid_arguments` (`upstream.ErrInvalidVersion`). An error that wraps none of them is `filesystem_error` when it is a local file error (`*fs.PathError`, `*os.LinkError`, `*os.SyscallError`, or `fs.ErrPermission`, the privileged step's `permission_denied`), which the packages report without a sentinel, and `internal_error` otherwise. Errors of the arguments carry their own code (`invalid_arguments`, or `unsupported_mode` for `--mode=installer` on Linux). Messages are localized, with the error's own text appended, less the texts of the sentinels it starts with.
 - `check` detects the active Go, and the one at `--goroot` (`detect.Inspect`), and, unless a manager owns either, runs the `GOROOT` guard on `--goroot` (`unsafe_goroot`) and chooses the mode (`unsupported_mode` for `--mode=archive` or `--goroot` on the official installer's `GOROOT`) before it queries go.dev, so that these fail offline (§2). It then resolves the action (a Go whose version cannot be read is unrecognized) and selects the file unless the action is `none` or a manager owns the target or the active Go, which it reports with the manager's command: a version manager's always, since it names the target, and a package manager's only for `install` and `upgrade`, since it moves to the latest release the manager offers. `--exit-code` turns `install` and `upgrade` into exit status 2. Tests replace go.dev with an `http.RoundTripper` and detection with functions of `cli.system`, so they never reach the network.

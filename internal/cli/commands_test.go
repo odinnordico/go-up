@@ -141,18 +141,18 @@ func TestVersion(t *testing.T) {
 		{
 			name: "flag without build information",
 			args: []string{"--version"},
-			want: "go-up (devel)\n  commit: unknown\n  built:  unknown\n  go:     " + platform + "\n",
+			want: "go-up (devel)\n  commit:      unknown\n  commit date: unknown\n  go:          " + platform + "\n",
 		},
 		{
 			name:      "command with build information",
 			args:      []string{"version"},
 			buildInfo: stamped,
-			want:      "go-up v1.2.3\n  commit: 0123456789abcdef\n  built:  2026-12-08T00:00:00Z\n  go:     " + platform + "\n",
+			want:      "go-up v1.2.3\n  commit:      0123456789abcdef\n  commit date: 2026-12-08T00:00:00Z\n  go:          " + platform + "\n",
 		},
 		{
 			name: "Spanish",
 			args: []string{"version", "--lang", "es-419"},
-			want: "go-up (devel)\n  commit:    desconocido\n  compilado: desconocido\n  go:        " + platform + "\n",
+			want: "go-up (devel)\n  commit:           desconocido\n  fecha del commit: desconocido\n  go:               " + platform + "\n",
 		},
 	}
 
@@ -518,7 +518,7 @@ func TestLinkedMetadata(t *testing.T) {
 	if code != ExitOK || stderr != "" {
 		t.Fatalf("exit code = %d, stderr = %q; want 0 and nothing", code, stderr)
 	}
-	if want := "go-up v9.9.9\n  commit: abc1234\n  built:  2026-12-08T00:00:00Z\n"; !strings.HasPrefix(stdout, want) {
+	if want := "go-up v9.9.9\n  commit:      abc1234\n  commit date: 2026-12-08T00:00:00Z\n"; !strings.HasPrefix(stdout, want) {
 		t.Fatalf("stdout = %q, want it to start with %q", stdout, want)
 	}
 }

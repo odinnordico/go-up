@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+PackageIdentifier: odinnordico.go-up
+PackageVersion: ${VERSION}
+PackageLocale: en-US
+Publisher: odinnordico
+PublisherUrl: https://github.com/odinnordico
+PackageName: go-up
+PackageUrl: https://github.com/odinnordico/go-up
+License: Apache-2.0
+LicenseUrl: https://github.com/odinnordico/go-up/blob/main/LICENSE
+ShortDescription: Checks the official Go releases and installs or updates Go.
+Description: |-
+  go-up checks the official Go download feed, inspects the local Go installation and installs
+  or updates Go with the official archive or installer. It verifies the SHA-256 of every
+  download and leaves installations owned by package or version managers alone.
+Tags:
+  - go
+  - golang
+  - installer
+  - updater
+ReleaseNotesUrl: https://github.com/odinnordico/go-up/releases/tag/v${VERSION}
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0

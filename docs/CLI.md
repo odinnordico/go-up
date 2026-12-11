@@ -20,7 +20,7 @@ go-up help [command] [--lang <lang>]
 | :--- | :--- |
 | `go-up` | Default flow: fetches the latest Go release (or `--go-version`), inspects the local Go installation, prompts for confirmation (unless `--yes`), verifies SHA-256, installs/updates Go, verifies `PATH`, and removes temporary files. |
 | `go-up check` | Shortcut for `go-up --check`. Reports installed vs. target Go version without downloading or modifying the system. |
-| `go-up version` | Prints `go-up` version metadata (version tag, Git commit, build date, Go build version). Supports `--json`. |
+| `go-up version` | Prints `go-up` version metadata (version tag, Git commit, commit date, Go build version). Supports `--json`. |
 | `go-up completion` | Writes the completion script for the given shell to stdout. `go-up` does not install it or edit shell profiles. |
 | `go-up help` | Prints localized command help. |
 
@@ -180,13 +180,15 @@ Without `--json`, `check` prints the lines of [Scenario A](#scenario-a-update-av
 ```json
 {
   "version": "v1.0.0",
-  "commit": "abc1234",
+  "commit": "4f2c9e1d7b3a5c8e0f6d2b9a1c4e7f3a8d5b0c6e",
   "date": "2026-12-08T00:00:00Z",
   "go_version": "go1.27.0",
   "os": "linux",
   "arch": "amd64"
 }
 ```
+
+`commit` is the full Git commit and `date` the date of that commit (RFC 3339, UTC), not the time of the build, so that rebuilding a release gives the same binary. Both are empty when unknown, as in a `go install module@version` build, which has no version-control data; the text output then shows `unknown`.
 
 ---
 

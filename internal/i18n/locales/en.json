@@ -145,7 +145,7 @@
   "verify.relative_path": "Warning: Go was installed to {{.Bin}}, but 'go' on your PATH was found through a relative or empty entry ({{.Path}}), which depends on the current directory. It was not run.\nRemove that entry from your PATH, or run go-up from another directory: adding the new bin directory to PATH cannot fix it.",
   "verify.shadowed": "Warning: Go was installed to {{.Bin}}, but 'go' on your PATH resolves to {{.Path}} ({{.Version}}).\nEnsure {{.Dir}} appears before {{.OtherDir}} in your PATH.",
   "verify.shadowed_unknown": "Warning: Go was installed to {{.Bin}}, but 'go' on your PATH resolves to {{.Path}}, whose version could not be read.\nEnsure {{.Dir}} appears before {{.OtherDir}} in your PATH.",
-  "version.text": "go-up {{.Version}}\n  commit: {{.Commit}}\n  built:  {{.Date}}\n  go:     {{.GoVersion}} {{.OS}}/{{.Arch}}",
+  "version.text": "go-up {{.Version}}\n  commit:      {{.Commit}}\n  commit date: {{.Date}}\n  go:          {{.GoVersion}} {{.OS}}/{{.Arch}}",
   "version.unknown": "unknown",
   "warning.artifact_kept": "The installer may still be reading its file, so the temporary folder was kept: {{.Dir}}. Delete it once the installer has finished.",
   "warning.backup_not_removed": "Go was installed, but the backup of the previous installation could not be deleted: {{.Detail}}. Delete it when you no longer need it.",

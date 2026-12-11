@@ -1,0 +1,71 @@
+name: Release
+
+# Publishes a GitHub release with GoReleaser (.goreleaser.yaml) for each pushed v* tag, once the
+# whole CI workflow has passed for it.
+#
+# Repository settings it reads:
+#   vars.GO_UP_MAINTAINER          Maintainer of the .deb, .rpm and .apk packages, "Name <e-mail>".
+#   secrets.PACKAGES_GITHUB_TOKEN  Optional. A token that can push to odinnordico/homebrew-tap and
+#                                  odinnordico/scoop-bucket; without it neither is updated.
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  goreleaser:
+    name: GoReleaser
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The changelog needs the history and the previous tag.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # No cache: a release is built only from what the tag names.
+          cache: false
+
+      - name: Check the package maintainer is set
+        env:
+          GO_UP_MAINTAINER: ${{ vars.GO_UP_MAINTAINER }}
+        run: |
+          if [ -z "$GO_UP_MAINTAINER" ]; then
+            echo "::error::Set the repository variable GO_UP_MAINTAINER (\"Name <e-mail>\") before releasing."
+            exit 1
+          fi
+
+      - name: Run GoReleaser
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: v2.20.6
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGES_GITHUB_TOKEN: ${{ secrets.PACKAGES_GITHUB_TOKEN }}
+          GO_UP_MAINTAINER: ${{ vars.GO_UP_MAINTAINER }}

@@ -1,0 +1,13 @@
+# Keeps the pinned actions and the Go modules current. After a module update, regenerate
+# THIRD_PARTY_NOTICES.txt: go test -run TestThirdPartyNotices -update-notices .
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly

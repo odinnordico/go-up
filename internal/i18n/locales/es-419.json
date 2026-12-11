@@ -145,7 +145,7 @@
   "verify.relative_path": "Advertencia: Go se instaló en {{.Bin}}, pero el comando 'go' en su PATH se encontró mediante una entrada relativa o vacía ({{.Path}}), que depende del directorio actual. No se ejecutó.\nElimine esa entrada de su PATH o ejecute go-up desde otro directorio: agregar el nuevo directorio bin al PATH no lo soluciona.",
   "verify.shadowed": "Advertencia: Go se instaló en {{.Bin}}, pero el comando 'go' en su PATH apunta a {{.Path}} ({{.Version}}).\nAsegúrese de que {{.Dir}} aparezca antes que {{.OtherDir}} en su variable PATH.",
   "verify.shadowed_unknown": "Advertencia: Go se instaló en {{.Bin}}, pero el comando 'go' en su PATH apunta a {{.Path}}, cuya versión no se pudo leer.\nAsegúrese de que {{.Dir}} aparezca antes que {{.OtherDir}} en su variable PATH.",
-  "version.text": "go-up {{.Version}}\n  commit:    {{.Commit}}\n  compilado: {{.Date}}\n  go:        {{.GoVersion}} {{.OS}}/{{.Arch}}",
+  "version.text": "go-up {{.Version}}\n  commit:           {{.Commit}}\n  fecha del commit: {{.Date}}\n  go:               {{.GoVersion}} {{.OS}}/{{.Arch}}",
   "version.unknown": "desconocido",
   "warning.artifact_kept": "Es posible que el instalador todavía esté leyendo su archivo, por lo que se conservó la carpeta temporal: {{.Dir}}. Elimínela cuando el instalador haya terminado.",
   "warning.backup_not_removed": "Go se instaló, pero no se pudo eliminar el respaldo de la instalación anterior: {{.Detail}}. Elimínelo cuando ya no lo necesite.",

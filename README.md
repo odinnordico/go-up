@@ -5,7 +5,7 @@
 
 **English** | [Español (Latinoamérica)](README.es.md)
 
-> **Project Status:** Foundation in place (Phase 1: project scaffolding, CI configuration, and localization). The Go update and installation functionality is **not implemented yet**. See the [Implementation Plan](docs/PLAN.md), [Technical Design](docs/DESIGN.md), and [CLI Specification](docs/CLI.md).
+> **Project Status:** The CLI is implemented: `check`, the install and update flow, `version`, and shell completion, in English and Latin American Spanish. Release packaging is in progress and no release has been published yet, so install `go-up` with `go install` for now. See the [Implementation Plan](docs/PLAN.md), [Technical Design](docs/DESIGN.md), and [CLI Specification](docs/CLI.md).
 
 `go-up` is a cross-platform command-line tool written in Go that checks the official Go download feed (`go.dev/dl/?mode=json`), inspects your local Go installation, prompts for confirmation, verifies SHA-256 checksums, and updates (or installs) Go cleanly using the matching local mode—either file/archive extraction or native OS installers.
 
@@ -30,7 +30,7 @@
 
 ---
 
-## Planned Installation
+## Installation
 
 ### Via Go
 
@@ -38,17 +38,37 @@
 go install github.com/odinnordico/go-up@latest
 ```
 
-### Prebuilt Binaries & Packages (Planned via GoReleaser)
+`go-up version` then reports the module version. Its commit and date show as `unknown`: a module downloaded by `go install` carries no version-control data, which the Go toolchain needs to record them. Release binaries carry all three.
 
-- **Linux:** `.tar.gz` archives plus `.deb`, `.rpm`, and `.apk` packages (`amd64`, `arm64`).
-- **macOS:** `.tar.gz` archives, Homebrew tap, and unsigned `.pkg` installer recipe (`amd64`, `arm64`).
-- **Windows:** `.zip` archives, Scoop/Winget manifests, and unsigned `.msi` installer recipe (`amd64`, `arm64`).
+### Prebuilt Binaries & Packages
 
-> **Note:** No `go-up` artifact is code-signed. macOS Gatekeeper or Windows SmartScreen may warn when you run downloaded binaries or installers.
+Each release on the [Releases](https://github.com/odinnordico/go-up/releases) page provides, for `amd64` and `arm64`, the files below and a `checksums.txt` with their SHA-256 sums. The archives also contain `LICENSE`, both READMEs, and `THIRD_PARTY_NOTICES.txt` (the licenses of the bundled Go modules).
+
+| Platform | Files | Install |
+| :--- | :--- | :--- |
+| **Linux** | `go-up_<version>_linux_<arch>.tar.gz`, `.deb`, `.rpm`, `.apk` | `sudo dpkg -i go-up_<version>_linux_amd64.deb`<br>`sudo dnf install ./go-up_<version>_linux_amd64.rpm`<br>`sudo apk add --allow-untrusted go-up_<version>_linux_amd64.apk` |
+| **macOS** | `go-up_<version>_darwin_<arch>.tar.gz`, Homebrew cask | `brew install --cask odinnordico/tap/go-up` |
+| **Windows** | `go-up_<version>_windows_<arch>.zip`, Scoop manifest | `scoop bucket add odinnordico https://github.com/odinnordico/scoop-bucket`<br>`scoop install odinnordico/go-up` |
+
+The packages install `go-up` to `/usr/bin/go-up`. A [Winget manifest template](packaging/winget/README.md) is kept in the repository; the unsigned macOS `.pkg` and Windows `.msi` installer recipes are planned.
+
+Check a download before you run it:
+
+```bash
+sha256sum -c checksums.txt --ignore-missing    # macOS: shasum -a 256 -c checksums.txt --ignore-missing
+```
+
+> **Note:** No `go-up` artifact is code-signed, and the Linux packages are not signed:
+>
+> - **macOS:** Gatekeeper may refuse to run it; remove the quarantine attribute with `xattr -d com.apple.quarantine ./go-up`.
+> - **Windows:** SmartScreen may warn; choose *More info* → *Run anyway*.
+> - **Linux:** `rpm -i` needs `--nosignature`, and `apk add` needs `--allow-untrusted`; `dnf install` and `dpkg -i` accept the packages as they are.
+>
+> To avoid all of this, build it from source with `go install`.
 
 ---
 
-## Usage (Planned CLI)
+## Usage
 
 ```bash
 # Check latest Go release, prompt for confirmation, and update/install
@@ -73,9 +93,17 @@ go-up --force
 # Force Latin American Spanish output
 go-up --lang es-419
 
+# Install Go into a GOROOT of your choice (archive mode)
+go-up --goroot "$HOME/go-sdk"
+
+# Print go-up's own version, commit, and commit date
+go-up version
+
 # Print the shell completion script (bash, zsh, fish, powershell)
 go-up completion zsh
 ```
+
+`go-up` never changes an installation that a package or version manager owns: it prints the manager's command instead. Without `--yes`, it asks before any change; when it cannot ask (no terminal, or `--json`), it fails with `confirmation_required`.
 
 ### Key Flags
 
@@ -94,7 +122,31 @@ go-up completion zsh
 | `--no-elevate` | Do not use `sudo` |
 | `--version` | Print the `go-up` version |
 
-For the complete specification, see [docs/CLI.md](docs/CLI.md).
+### Exit Codes
+
+| Code | Meaning |
+| :---: | :--- |
+| `0` | Success: Go is up to date or was installed or updated, `check` succeeded, or you declined the confirmation. |
+| `1` | Error (see the error codes below). |
+| `2` | An install or upgrade is available (only with `check` and `--exit-code`). |
+
+```bash
+go-up check --exit-code; status=$?   # 0: up to date, 2: update available, 1: error
+```
+
+### JSON Output
+
+With `--json`, stdout holds exactly one JSON document and everything else goes to stderr: the check status (`go-up check --json`), the install result (`go-up --yes --json`, with a `status` such as `installed`, `updated`, or `up_to_date`), the version (`go-up version --json`), or, on failure, an error with a stable `code`:
+
+```json
+{
+  "status": "error",
+  "code": "package_manager_managed",
+  "message": "Detected Go installed via brew (/opt/homebrew/bin/go). ..."
+}
+```
+
+For the complete specification, including every field and error code, see [docs/CLI.md](docs/CLI.md).
 
 ---
 

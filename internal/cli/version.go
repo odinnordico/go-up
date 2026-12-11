@@ -8,14 +8,16 @@ import (
 	"runtime/debug"
 )
 
-// The version of go-up, its commit and its build date. A release sets them at link time:
+// The version of go-up, its commit and the date of that commit. A release sets them at link time:
 //
 //	-ldflags "-X github.com/odinnordico/go-up/internal/cli.version=v1.0.0
-//	          -X github.com/odinnordico/go-up/internal/cli.commit=abc1234
+//	          -X github.com/odinnordico/go-up/internal/cli.commit=4f2c9e1d7b3a5c8e0f6d2b9a1c4e7f3a8d5b0c6e
 //	          -X github.com/odinnordico/go-up/internal/cli.date=2026-12-08T00:00:00Z"
 //
-// A build without them, such as one by go install, reports what the Go toolchain recorded:
-// the module version and the vcs.revision and vcs.time stamps.
+// A build without them reports what the Go toolchain recorded: the module version, and the
+// vcs.revision and vcs.time stamps, which it records only when it builds inside a
+// version-control checkout. go install module@version builds from a module zip, which has
+// none, so such a build reports the version alone.
 var (
 	version string
 	commit  string

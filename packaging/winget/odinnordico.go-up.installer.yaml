@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
+PackageIdentifier: odinnordico.go-up
+PackageVersion: ${VERSION}
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: go-up.exe
+    PortableCommandAlias: go-up
+Commands:
+  - go-up
+ReleaseDate: ${RELEASE_DATE}
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/odinnordico/go-up/releases/download/v${VERSION}/go-up_${VERSION}_windows_amd64.zip
+    InstallerSha256: ${SHA256_AMD64}
+  - Architecture: arm64
+    InstallerUrl: https://github.com/odinnordico/go-up/releases/download/v${VERSION}/go-up_${VERSION}_windows_arm64.zip
+    InstallerSha256: ${SHA256_ARM64}
+ManifestType: installer
+ManifestVersion: 1.10.0
