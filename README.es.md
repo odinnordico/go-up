@@ -158,6 +158,10 @@ Para consultar la especificación completa, con cada campo y código de error, r
 | **macOS** | `amd64`, `arm64` | `.pkg` oficial (`pkgutil`), Archivo, `brew`, `macports`, gestores de versiones | Instalador (`.pkg`) |
 | **Windows** | `amd64`, `arm64` | `.msi` oficial, Archivo (`.zip`), `scoop`, `chocolatey`, gestores de versiones | Instalador (`.msi`) |
 
+`go-up` instala la compilación de Go para la arquitectura de la máquina, no la del binario de `go-up`: un `go-up` `amd64` que se ejecuta con Rosetta 2 en Apple silicon, o con la emulación de x64 en Windows ARM, instala Go `arm64`. Elija el paquete de `go-up` de su procesador, que se ejecuta sin emulación. `go-up version` informa la arquitectura para la que se compiló el binario y `go-up check`, aquella para la que instala.
+
+En Windows ARM, los paquetes `.msi` oficiales de Go para `amd64` y `arm64` tienen códigos de actualización distintos, por lo que instalar uno no reemplaza al otro. Si cambia la arquitectura de Go, desinstale primero el `.msi` de Go de la otra arquitectura, o quedarán dos productos de Go registrados. `go-up` no lo hace por usted.
+
 ---
 
 ## Documentación

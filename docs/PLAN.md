@@ -36,7 +36,7 @@ Each phase must meet its acceptance criteria before the next one starts.
   - HTTP client for `https://go.dev/dl/?mode=json` (and `&include=all` for targeted `--go-version` queries) decoded via `encoding/json/v2.UnmarshalRead`.
   - Version normalization and comparison on top of the standard `go/version` package.
   - Action resolution (`none`, `install`, `upgrade`, `downgrade`, `replace`, `reinstall`).
-  - Artifact selector matching `runtime.GOOS`, `runtime.GOARCH` (`amd64`, `arm64`), and installation kind (`archive` vs `installer`).
+  - Artifact selector matching `runtime.GOOS`, the architecture of the machine (`amd64`, `arm64`; `runtime.GOARCH` unless `go-up` runs emulated, where it is the machine's), and installation kind (`archive` vs `installer`).
 - `internal/detect`:
   - Read-only detector that runs `go` with `GOTOOLCHAIN=local`.
   - Package and version manager detection per the [detection matrix](DESIGN.md#detection-matrix).

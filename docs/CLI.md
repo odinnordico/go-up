@@ -116,6 +116,7 @@ stdout contains exactly one JSON document; everything else goes to stderr.
 | Field | Values |
 | :--- | :--- |
 | `installed`, `current_version`, `go_binary` | The Go checked: the active one, or the one at `--goroot`. `current_version` is empty when it cannot be read, which counts as unrecognized. |
+| `os`, `arch` | The system `go-up` selects the file for: the operating system and the architecture of the machine (`amd64`, `arm64`). Under emulation, which is Rosetta 2 on Apple silicon and x64 emulation on Windows on ARM, `go-up` selects for the machine, so `arch` is `arm64` for an `amd64` build. The architecture of the Go that is installed is not compared: a later version, or `--force`, replaces it with one for the machine. On Windows on ARM, the official Go `.msi` packages of `amd64` and `arm64` have different upgrade codes, so installing one does not replace the other: uninstall the Go `.msi` of the other architecture first, or two Go products stay registered. |
 | `action` | `none`, `install`, `upgrade`, `downgrade`, `replace` |
 | `update_available` | `true` when `action` is `install` or `upgrade` (`false` for `downgrade` and `replace`) |
 | `detected_mode` | `archive`, `installer`, `managed`, `not_installed`; `managed` when a manager owns the Go checked or, with `--goroot`, the active Go, since `go-up` installs over neither |
@@ -188,7 +189,7 @@ Without `--json`, `check` prints the lines of [Scenario A](#scenario-a-update-av
 }
 ```
 
-`commit` is the full Git commit and `date` the date of that commit (RFC 3339, UTC), not the time of the build, so that rebuilding a release gives the same binary. Both are empty when unknown, as in a `go install module@version` build, which has no version-control data; the text output then shows `unknown`.
+`os` and `arch` are those the binary was built for, which differ from the machine's when it runs emulated; `check` reports the machine's. `commit` is the full Git commit and `date` the date of that commit (RFC 3339, UTC), not the time of the build, so that rebuilding a release gives the same binary. Both are empty when unknown, as in a `go install module@version` build, which has no version-control data; the text output then shows `unknown`.
 
 ---
 

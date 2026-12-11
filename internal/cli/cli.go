@@ -41,7 +41,8 @@ type system struct {
 	getenv         func(string) string
 	windowsLangs   func() ([]string, error)
 	// goos is the operating system whose rules the flags are checked against (CLI.md §2), and
-	// goos and goarch select the file to install.
+	// goos and goarch select the file to install. goarch is the architecture of the machine,
+	// which is not the build's when go-up runs emulated (arch.go).
 	goos, goarch  string
 	readBuildInfo func() (*debug.BuildInfo, bool)
 	runPrivileged func(ctx context.Context, args []string, stdout, stderr io.Writer) error
@@ -98,7 +99,7 @@ func newSystem(stdin io.Reader, stdout, stderr io.Writer) system {
 		getenv:                 os.Getenv,
 		windowsLangs:           i18n.WindowsPreferredUILanguages,
 		goos:                   runtime.GOOS,
-		goarch:                 runtime.GOARCH,
+		goarch:                 nativeArch(),
 		readBuildInfo:          debug.ReadBuildInfo,
 		runPrivileged:          install.RunPrivileged,
 		releases:               &upstream.Client{},
