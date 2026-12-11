@@ -283,7 +283,12 @@ func TestErrorMapping(t *testing.T) {
 func TestMessagesOfRealErrors(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
+	// The installer names the target with its links resolved: /private/var for the /var of a
+	// macOS temporary directory, and the long form of an 8.3 name on Windows.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(dir, "README"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -322,7 +322,11 @@ func TestWorkspaceNotRemoved(t *testing.T) {
 func TestLeftoverBackupThroughLink(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
+	// The restore command names the directory with its links resolved, as /var is on macOS.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	resolved, link := filepath.Join(dir, "go1.27"), filepath.Join(dir, "go")
 	backup := filepath.Join(dir, ".go-up-backup-go1.27+123")
 	for _, d := range []string{resolved, filepath.Join(backup, "bin")} {
