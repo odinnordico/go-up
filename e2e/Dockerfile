@@ -1,7 +1,7 @@
 # The image of the end-to-end test (e2e_test.go), built for linux/amd64. The base is pinned by the
 # digest of its multi-architecture index, which Dependabot updates. Nothing of a run is in it: the
 # test mounts go-up, mockgodev and the certificates of the run when it starts the containers.
-FROM debian:stable-slim@sha256:a64d9dbf633e2a2503afac76be521dc25d9b5765150b30d31a3914d4ae969cab
+FROM debian:stable-slim@sha256:09afc6087a444deec19abd798c3329eb75ced50e45e37455e4fe638ef4bc84db
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates sudo \
